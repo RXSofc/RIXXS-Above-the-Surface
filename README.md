@@ -1,0 +1,46 @@
+# RIXXS — Above the Surface
+
+Open world **darat** realistis, pasangan dari *RIXXS — Beneath the Surface* (bawah laut).
+Ekosistemnya prosedural dari [webgpu-biome](https://github.com/jakobholmelund/webgpu-biome)
+(Three.js WebGPU, look `real` berbasis foto): pohon, rumput, batu, dan flora ditempatkan
+oleh solver tanah/kelembapan/naungan, bukan scatter acak.
+
+## Menjalankan
+
+Butuh browser dengan **WebGPU** (Chrome/Edge terbaru; di HP: Chrome Android yang mendukung WebGPU).
+
+```bash
+npm install
+npm run dev      # dev server Vite
+npm run build    # hasil statis di dist/ (base "./", siap GitHub Pages)
+npm run preview  # pratinjau hasil build
+npm run typecheck
+```
+
+Hosting: unggah isi `dist/` apa adanya (mis. GitHub Pages). Semua aset foto library
+ikut ter-bundle di `dist/assets/`.
+
+## Kontrol
+
+- **WASD / panah** — jalan
+- **Drag mouse / sentuh** — lihat sekitar
+- **Shift** — lari
+- **HP** — joystick virtual kiri bawah + drag layar buat lihat
+
+Jelajahi dunia dan temukan 5 monolit discovery: About, Projects, Skills, Interests, Contact.
+
+## Pilihan biome & query
+
+Tombol di bawah layar mengganti biome (halaman reload). Bisa juga lewat URL:
+
+- `?biome=woodlandMeadow` (default) · `danishCoastalHeath` · `montaneValley` ·
+  `mediterraneanKarst` · `borealTaiga` · `palmLagoon`
+- `?side=240` — ukuran plot dalam meter (120–320; lebih kecil = lebih ringan)
+- `?hour=9.5` — jam matahari (6–20)
+- `?day=172` — hari dalam setahun / musim (1–365)
+
+## Kredit
+
+- Ekosistem: **webgpu-biome** beserta webgpu-trees, webgpu-grass, webgpu-rocks,
+  webgpu-flora oleh jakobholmelund — lisensi MIT.
+- Renderer: **three.js** (WebGPU) — lisensi MIT.
