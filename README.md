@@ -36,7 +36,8 @@ Tombol di bawah layar mengganti biome (halaman reload). Bisa juga lewat URL:
 - `?biome=woodlandMeadow` (default) · `danishCoastalHeath` · `montaneValley` ·
   `mediterraneanKarst` · `borealTaiga` · `palmLagoon`
 - `?side=240` — ukuran plot dalam meter (120–320; lebih kecil = lebih ringan)
-- `?hour=9.5` — jam matahari (6–20)
+- `?hour=16.6` — jam matahari (6–20; default sore miring buat bayangan panjang)
+- `?post=0` — matikan HDR post pipeline (AO/god rays/auto-exposure/ACES), render mentah
 - `?day=172` — hari dalam setahun / musim (1–365)
 
 ## Kredit

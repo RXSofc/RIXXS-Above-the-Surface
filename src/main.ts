@@ -7,7 +7,13 @@
 //        borealTaiga|palmLagoon  ?side=120..320  ?hour=6..20  ?day=1..365
 
 import * as THREE from "three/webgpu";
-import { createBiome, type BiomeRecipeId } from "webgpu-biome";
+import {
+  biomeDetailForPreset,
+  createBiome,
+  createBiomePostPipeline,
+  sampleCanopyCpu,
+  type BiomeRecipeId,
+} from "webgpu-biome";
 
 const BIOMES: { id: BiomeRecipeId; label: string }[] = [
   { id: "woodlandMeadow", label: "Woodland Meadow" },
@@ -26,8 +32,11 @@ const num = (k: string, d: number, lo: number, hi: number) =>
 const recipe: BiomeRecipeId =
   BIOMES.find((b) => b.id === q.get("biome"))?.id ?? "woodlandMeadow";
 const side = num("side", 240, 120, 320);
-const hour = num("hour", 9.5, 6, 20); // pagi fotogenik, tetap terang aman
+// Sore miring: matahari rendah memberi bayangan panjang + modelling di batu/pohon.
+// Jam 9.5 (default lama) mataharinya terlalu tinggi -> cahaya datar, terkesan "low".
+const hour = num("hour", 16.6, 6, 20);
 const day = Math.round(num("day", 172, 1, 365)); // sekitar solstis musim panas
+const postOn = q.get("post") !== "0"; // ?post=0 = render mentah (fallback/debug)
 
 const $ = (id: string) => document.getElementById(id)!;
 const statusEl = $("status");
@@ -93,7 +102,9 @@ async function main(): Promise<void> {
     antialias: true,
     reversedDepthBuffer: true,
   });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // HP: cap 1.5 biar post pipeline tetap ringan; desktop boleh 2 buat ketajaman.
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1.5 : 2));
   renderer.setSize(innerWidth, innerHeight, false);
   await renderer.init();
 
@@ -111,8 +122,41 @@ async function main(): Promise<void> {
   statusEl.textContent = "Menyelesaikan ekosistem…";
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
 
-  const biome = createBiome({ recipe, side, look: "real", climate: { hour, day } });
+  // Pencahayaan realistis = detail post kelas ultra (AO, contact shadow, god rays,
+  // bloom, auto-exposure, near shadow) di atas LOD balanced, + bayangan daun di rumput.
+  // Tanpa post pipeline (render mentah) hasilnya datar/pucat seperti screenshot awal.
+  const postDetail = {
+    ...biomeDetailForPreset("ultra").post,
+    enabled: postOn,
+    toneMapping: "aces" as const, // kontras + saturasi filmik, highlight tidak washed-out
+    aoStrength: 1.0,
+    bloom: 0.2,
+    godRays: 0.55,
+  };
+  const biome = createBiome({
+    recipe,
+    side,
+    look: "real",
+    detail: { post: postDetail, grass: { leafShadows: true } },
+    climate: {
+      hour,
+      day,
+      cloudCover: 0.34, // bayangan awan melayang + langit tidak polos
+    },
+  });
+  // Atmosfer resep tiap biome dipertahankan karakternya, tapi didorong lebih "sore":
+  // aerosol + haze naik (langit dalam, horizon hangat), aerial perspective + matahari
+  // sedikit lebih kuat supaya jarak terasa berlapis, bukan flat.
+  const atmo = biome.climate.atmosphere;
+  atmo.turbidity = Math.min(6, atmo.turbidity * 1.45);
+  atmo.hazeDensity = Math.min(2.2, atmo.hazeDensity * 1.15);
+  atmo.aerialStrength = Math.min(1.6, atmo.aerialStrength * 1.12);
+  atmo.sunIntensity = Math.min(1.6, atmo.sunIntensity * 1.12);
   scene.add(biome.object);
+
+  // HDR post pipeline resmi library (yang dipakai lab-nya): GTAO, contact shadow,
+  // god rays, auto-exposure adaptasi mata, bloom selektif, tone mapping ACES.
+  const post = createBiomePostPipeline(renderer, scene, camera, postDetail);
   $("biome-name").textContent = `${biome.recipe.title} — ${biome.recipe.subtitle}`;
 
   const groundAt = (x: number, z: number) => biome.substrate.sampleCpu(x, z);
@@ -380,7 +424,33 @@ async function main(): Promise<void> {
     }
 
     biome.update(renderer, camera, t);
-    renderer.render(scene, camera);
+
+    // Monolit ikut arah + warna matahari biome yang sebenarnya, bukan lampu tetap.
+    const env = biome.trees.environment;
+    sun.position.set(
+      player.x + env.sun.x * 90,
+      player.y + Math.max(12, env.sun.y * 90),
+      player.z + env.sun.z * 90,
+    );
+    sun.target.position.set(player.x, player.y, player.z);
+    sun.target.updateMatrixWorld();
+    sun.color.setRGB(env.sunTint.x, env.sunTint.y, env.sunTint.z);
+    sun.intensity = 2.6;
+
+    if (postOn) {
+      post.update({
+        sun: env.sun,
+        sunTint: env.sunTint,
+        sunElevDeg: biome.stats.sunElevationDeg,
+        shelterAtCam: sampleCanopyCpu(biome.canopy.fields, player.x, player.z).shelter,
+        snow: biome.stats.snow,
+        dt,
+      });
+      post.render();
+    } else {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.render(scene, camera);
+    }
 
     frames++;
     if (now - lastReport > 500) {
@@ -395,6 +465,7 @@ async function main(): Promise<void> {
 
   addEventListener("pagehide", () => {
     renderer.setAnimationLoop(null);
+    post.dispose();
     biome.dispose();
     renderer.dispose();
   });
