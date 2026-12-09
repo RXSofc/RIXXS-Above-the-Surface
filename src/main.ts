@@ -34,7 +34,7 @@ const recipe: BiomeRecipeId =
 const side = num("side", 240, 120, 320);
 // Sore miring: matahari rendah memberi bayangan panjang + modelling di batu/pohon.
 // Jam 9.5 (default lama) mataharinya terlalu tinggi -> cahaya datar, terkesan "low".
-const hour = num("hour", 16.6, 6, 20);
+const hour = num("hour", 16.2, 6, 20);
 const day = Math.round(num("day", 172, 1, 365)); // sekitar solstis musim panas
 const postOn = q.get("post") !== "0"; // ?post=0 = render mentah (fallback/debug)
 
@@ -128,8 +128,8 @@ async function main(): Promise<void> {
   const postDetail = {
     ...biomeDetailForPreset("ultra").post,
     enabled: postOn,
-    toneMapping: "aces" as const, // kontras + saturasi filmik, highlight tidak washed-out
-    aoStrength: 1.0,
+    toneMapping: "neutral" as const, // default penulis library; ACES bikin langit terlalu gelap
+    aoStrength: 0.95,
     bloom: 0.2,
     godRays: 0.55,
   };
@@ -141,17 +141,17 @@ async function main(): Promise<void> {
     climate: {
       hour,
       day,
-      cloudCover: 0.34, // bayangan awan melayang + langit tidak polos
+      cloudCover: 0.28, // bayangan awan melayang + langit tidak polos
     },
   });
   // Atmosfer resep tiap biome dipertahankan karakternya, tapi didorong lebih "sore":
   // aerosol + haze naik (langit dalam, horizon hangat), aerial perspective + matahari
   // sedikit lebih kuat supaya jarak terasa berlapis, bukan flat.
   const atmo = biome.climate.atmosphere;
-  atmo.turbidity = Math.min(6, atmo.turbidity * 1.45);
+  atmo.turbidity = Math.min(6, atmo.turbidity * 1.2);
   atmo.hazeDensity = Math.min(2.2, atmo.hazeDensity * 1.15);
   atmo.aerialStrength = Math.min(1.6, atmo.aerialStrength * 1.12);
-  atmo.sunIntensity = Math.min(1.6, atmo.sunIntensity * 1.12);
+  atmo.sunIntensity = Math.min(1.6, atmo.sunIntensity * 1.05);
   scene.add(biome.object);
 
   // HDR post pipeline resmi library (yang dipakai lab-nya): GTAO, contact shadow,
