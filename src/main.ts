@@ -159,7 +159,10 @@ async function main(): Promise<void> {
     toneMapping: "neutral" as const, // default penulis library; ACES bikin langit terlalu gelap
     aoStrength: 0.95,
     bloom: 0.2,
-    godRays: 0.55,
+    godRays: combined ? 0.4 : 0.55,
+    // Refleksi planar + partikel itu mahal dan nyaris tak terlihat di darat.
+    planarReflections: !combined,
+    particles: combined ? 0.12 : 0.32,
   };
   interface Tile {
     id: BiomeRecipeId;
@@ -186,7 +189,14 @@ async function main(): Promise<void> {
       seed: 1337 + i * 7919,
       detail: resolveBiomeDetail(biomeDetailForPreset(qualityMode), {
         post: postDetail,
-        grass: { leafShadows: true },
+        grass: { leafShadows: true, ...(combined && qualityMode === "balanced" ? { amount: 0.65 } : {}) },
+        ...(combined && qualityMode === "balanced"
+          ? {
+              trees: { nearPx: 300, farPx: 95, impostorPx: 45 },
+              flora: { densityScale: 0.65, rangeScale: 0.85 },
+              rocks: { densityScale: 0.8, rangeScale: 0.9 },
+            }
+          : {}),
       }),
       climate: { hour, day, cloudCover: cloud },
     });
@@ -539,9 +549,9 @@ async function main(): Promise<void> {
       const dx = Math.max(0, Math.abs(player.x - tile.ox) - side / 2);
       const dz = Math.max(0, Math.abs(player.z - tile.oz) - side / 2);
       const rectDist = Math.hypot(dx, dz);
-      tile.biome.object.visible = rectDist < 460;
+      tile.biome.object.visible = rectDist < 300;
       if (!tile.biome.object.visible) continue;
-      const cadence = tile === curTile ? 1 : rectDist < 210 ? 2 : 6;
+      const cadence = tile === curTile ? 1 : rectDist < 120 ? 3 : 8;
       if (cadence > 1 && (frameNo + ti) % cadence !== 0) continue;
       // biome.update membaca posisi kamera sebagai koordinat lokal tile.
       camera.position.x -= tile.ox;
@@ -601,7 +611,7 @@ async function main(): Promise<void> {
       frames = 0;
       lastReport = now;
       if (adaptiveScale && now > 6000) {
-        if (fps < 32 && scale > 0.65) { scale = Math.max(0.65, scale * 0.85); applyScale(); }
+        if (fps < 32 && scale > 0.8) { scale = Math.max(0.8, scale * 0.9); applyScale(); }
         else if (fps > 55 && scale < 1.15) { scale = Math.min(1.15, scale * 1.08); applyScale(); }
       }
       statusEl.textContent =
