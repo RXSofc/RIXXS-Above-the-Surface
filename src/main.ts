@@ -422,7 +422,7 @@ async function main(): Promise<void> {
       for (let y = 0; y < h; y += 32) {
         g.fillStyle = `rgba(${40 + Math.random() * 30},${26 + Math.random() * 18},14,0.55)`;
         g.fillRect(0, y, w, 3);
-        for (let i = 0; i < 26; i++) {
+        for (let i = 0; i < 64; i++) {
           g.strokeStyle = `rgba(30,20,10,${0.12 + Math.random() * 0.2})`;
           g.beginPath();
           const yy = y + 4 + Math.random() * 26;
@@ -506,11 +506,18 @@ async function main(): Promise<void> {
       g.add(box);
       for (let i = 0; i < 7; i++) {
         const fl = new THREE.Mesh(
-          new THREE.SphereGeometry(0.09, 8, 6),
+          new THREE.IcosahedronGeometry(0.055, 0),
           new THREE.MeshStandardMaterial({ color: [0xd94f6a, 0xe8e3f0, 0x7a9e4f][i % 3], roughness: 0.8 }),
         );
-        fl.position.set(-0.5 + i * 0.17, -0.72, 0.18);
+        fl.position.set(-0.5 + i * 0.17, -0.7, 0.2);
         g.add(fl);
+        const leaf = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.09, 0),
+          new THREE.MeshStandardMaterial({ color: 0x46683a, roughness: 1, flatShading: true }),
+        );
+        leaf.scale.y = 0.6;
+        leaf.position.set(-0.58 + i * 0.17, -0.78, 0.16);
+        g.add(leaf);
       }
       cottage.add(g);
     };
@@ -566,11 +573,27 @@ async function main(): Promise<void> {
     // Perapian batu + api
     addBox(stone, 1.7, 2.6, 0.7, -2.9, baseY + 1.3, -1.9);
     addBox(new THREE.MeshStandardMaterial({ color: 0x1c1512, roughness: 1 }), 0.95, 0.95, 0.2, -2.9, baseY + 0.55, -1.52);
-    const fire = new THREE.Mesh(
-      new THREE.ConeGeometry(0.34, 0.85, 10),
-      new THREE.MeshStandardMaterial({ color: 0xffa63c, emissive: 0xff7a1a, emissiveIntensity: 3.2 }),
-    );
-    fire.position.set(-2.9, baseY + 0.5, -1.45);
+    for (const [lx, rz] of [[-3.05, 0.5], [-2.78, -0.4], [-2.92, 1.2]] as const) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.72, 8), darkWood);
+      log.rotation.set(Math.PI / 2, 0, rz);
+      log.position.set(lx, baseY + 0.16, -1.48);
+      cottage.add(log);
+    }
+    const fire = new THREE.Group() as unknown as THREE.Mesh;
+    for (const [r, h, col, ei, ox] of [
+      [0.36, 0.95, 0xff6a1a, 2.6, 0], [0.24, 0.78, 0xffa63c, 3.4, 0.07], [0.13, 0.55, 0xffe6a8, 4.2, -0.05],
+    ] as const) {
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(r, h, 9),
+        new THREE.MeshStandardMaterial({
+          color: col, emissive: col, emissiveIntensity: ei,
+          transparent: true, opacity: 0.82, roughness: 1,
+        }),
+      );
+      flame.position.set(ox, h / 2, 0);
+      (fire as unknown as THREE.Group).add(flame);
+    }
+    fire.position.set(-2.9, baseY + 0.14, -1.45);
     cottage.add(fire);
     const fireLight = new THREE.PointLight(0xff8a3c, 26, 15, 1.7);
     fireLight.position.set(-2.6, baseY + 1.1, -1.1);
@@ -608,6 +631,15 @@ async function main(): Promise<void> {
     addBox(timber, 7, 0.18, 5.6, 0, baseY + H + 0.09, 0); // plafon
     // Balok langit-langit
     for (const bx of [-2.4, -0.8, 0.8, 2.4]) addBox(darkWood, 0.18, 0.22, 5.6, bx, baseY + H - 0.12, 0);
+    for (const lx of [-0.25, 2.05]) {
+      const lantern = new THREE.Mesh(
+        new THREE.BoxGeometry(0.17, 0.24, 0.17),
+        new THREE.MeshStandardMaterial({ color: 0xffc37a, emissive: 0xff9a3c, emissiveIntensity: 2.2 }),
+      );
+      lantern.position.set(lx, 2.55, D + 1.55);
+      cottage.add(lantern);
+      addBox(darkWood, 0.24, 0.05, 0.24, lx, 2.7, D + 1.55);
+    }
     const lamp = new THREE.PointLight(0xffa050, 22, 22, 1.8);
     lamp.position.set(0.9, 3.1, D + 1.6);
     cottage.add(lamp);
@@ -615,12 +647,12 @@ async function main(): Promise<void> {
     innerLamp.position.set(0.2, baseY + 2.5, 0);
     cottage.add(innerLamp);
     // Ivy di dinding
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 64; i++) {
       const ivy = new THREE.Mesh(
-        new THREE.SphereGeometry(0.28 + rng() * 0.4, 8, 6),
-        new THREE.MeshStandardMaterial({ color: 0x46683a, roughness: 1 }),
+        new THREE.IcosahedronGeometry(0.13 + rng() * 0.2, 0),
+        new THREE.MeshStandardMaterial({ color: [0x3c5c33, 0x4d7040, 0x2f4d2c][i % 3], roughness: 1, flatShading: true }),
       );
-      ivy.scale.y = 0.55;
+      ivy.scale.set(1, 0.8, 0.4);
       ivy.position.set(-3.3 + rng() * 2.2, 0.8 + rng() * 3.4, D + 0.16);
       cottage.add(ivy);
     }
