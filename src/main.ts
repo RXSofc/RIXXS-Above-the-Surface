@@ -7,6 +7,7 @@
 //        borealTaiga|palmLagoon  ?side=120..320  ?hour=6..20  ?day=1..365
 
 import * as THREE from "three/webgpu";
+import { Tree } from "@dgreenheck/ez-tree";
 import {
   biomeDetailForPreset,
   resolveBiomeDetail,
@@ -520,6 +521,96 @@ async function main(): Promise<void> {
       scene.add(slab);
     }
 
+
+    // --- Hutan hero ez-tree: pohon bercabang asli, instanced per arketipe ---
+    // Pohon blob biome disembunyikan; tanah/rumput/flora/batu biome tetap.
+    primary.biome.trees.object.visible = false;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -70;
+    sun.shadow.camera.right = 70;
+    sun.shadow.camera.top = 70;
+    sun.shadow.camera.bottom = -70;
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 260;
+    sun.shadow.bias = -0.0006;
+    scene.fog = new THREE.FogExp2(0xc8dccb, 0.0042);
+
+    const archetypes: [string, number][] = [
+      ["Oak Large", 90], ["Oak Medium", 80], ["Ash Large", 70],
+      ["Aspen Large", 60], ["Pine Large", 50], ["Ash Medium", 70],
+    ];
+    let heroTrees = 0;
+    for (const [preset, count] of archetypes) {
+      const tree = new Tree();
+      tree.loadPreset(preset);
+      tree.options.seed = 1000 + heroTrees * 131;
+      tree.generate();
+      const placements: { x: number; y: number; z: number; s: number; ry: number }[] = [];
+      let guard = 0;
+      while (placements.length < count && guard++ < count * 40) {
+        const x = (rng() - 0.5) * (side - 16);
+        const z = (rng() - 0.5) * (side - 16);
+        if (Math.hypot(x - spawnX, z - spawnZ) < 8) continue;
+        if (Math.hypot(x - cottageSpot.x, z - cottageSpot.z) < 11) continue;
+        const sm = groundAt(x, z);
+        if (sm.moisture < 0.22 || sm.slopeDeg > 30) continue;
+        placements.push({ x, y: sm.height - 0.3, z, s: 0.85 + rng() * 0.75, ry: rng() * Math.PI * 2 });
+      }
+      for (const mesh of [tree.branchesMesh, tree.leavesMesh]) {
+        const im = new THREE.InstancedMesh(mesh.geometry, mesh.material, placements.length);
+        placements.forEach((pl, i) => {
+          quat.setFromEuler(new THREE.Euler(0, pl.ry, 0));
+          m4.compose(new THREE.Vector3(pl.x, pl.y, pl.z), quat, new THREE.Vector3(pl.s, pl.s * (0.95 + rng() * 0.25), pl.s));
+          im.setMatrixAt(i, m4);
+        });
+        im.castShadow = true;
+        im.receiveShadow = true;
+        scene.add(im);
+      }
+      heroTrees += placements.length;
+    }
+    statusEl.dataset.heroTrees = String(heroTrees);
+
+    // --- Light shaft palsu di celah kanopi (additive, miring ikut matahari) ---
+    const shaftMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3cf, transparent: true, opacity: 0.055,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    });
+    const shaftGeo = new THREE.CylinderGeometry(0.7, 2.6, 30, 12, 1, true);
+    for (let i = 0; i < 26; i++) {
+      const spot = findSpot(10, 120, 0.3, 0.95, 26);
+      const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+      const gy = groundAt(spot.x, spot.z).height;
+      shaft.position.set(spot.x, gy + 13, spot.z);
+      shaft.rotation.z = 0.42; // miring searah sinar pagi
+      shaft.rotation.x = 0.12;
+      shaft.scale.setScalar(0.7 + rng() * 1.3);
+      scene.add(shaft);
+    }
+
+    // --- Daun jatuh + spora melayang di sekitar pemain ---
+    const moteCount = 900;
+    const motePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePos[i * 3] = spawnX + (rng() - 0.5) * 90;
+      motePos[i * 3 + 1] = groundAt(motePos[i * 3], spawnZ).height + rng() * 14;
+      motePos[i * 3 + 2] = spawnZ + (rng() - 0.5) * 90;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
+    const motes = new THREE.Points(
+      moteGeo,
+      new THREE.PointsMaterial({
+        color: 0xffe9b8, size: 0.14, transparent: true, opacity: 0.75,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }),
+    );
+    scene.add(motes);
+    (window as unknown as { __motes?: THREE.Points }).__motes = motes;
+
     // Jamur payung merah (instanced): batang + tudung.
     const shroomSpots: { x: number; y: number; z: number; s: number }[] = [];
     for (let c = 0; c < 26; c++) {
@@ -741,6 +832,20 @@ async function main(): Promise<void> {
     camera.position.set(player.x, player.y + bob, player.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
     camera.updateMatrixWorld();
+
+    const motes = (window as unknown as { __motes?: THREE.Points }).__motes;
+    if (motes) {
+      const arr = (motes.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i] += Math.sin(t * 0.7 + i) * dt * 0.55;
+        arr[i + 1] -= dt * (0.22 + (i % 7) * 0.03);
+        arr[i + 2] += Math.cos(t * 0.5 + i * 0.7) * dt * 0.4;
+        if (arr[i + 1] < player.y - 3) arr[i + 1] = player.y + 12;
+        if (Math.abs(arr[i] - player.x) > 48) arr[i] = player.x + (Math.random() - 0.5) * 80;
+        if (Math.abs(arr[i + 2] - player.z) > 48) arr[i + 2] = player.z + (Math.random() - 0.5) * 80;
+      }
+      motes.geometry.attributes.position.needsUpdate = true;
+    }
 
     // Animasi + kedekatan POI.
     let nearest: Poi | null = null;
