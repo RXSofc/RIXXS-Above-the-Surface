@@ -38,7 +38,7 @@ const combined = q.get("map") === "combined";
 const side = num("side", combined ? 200 : 320, 120, 400);
 // Siang-sore: cukup miring buat bayangan + modelling, tapi matahari masih tinggi
 // supaya langit tetap biru cerah (16.2 kemarin langitnya mendung gelap).
-const hour = num("hour", combined ? 15.4 : 9.2, 6, 20); // pagi: sinar miring nembus kanopi
+const hour = num("hour", combined ? 15.4 : 8.1, 6, 20); // pagi: sinar miring nembus kanopi
 const cloud = num("cloud", combined ? 0.07 : 0.12, 0, 1); // ?cloud=0..1; kecil = langit cerah
 const day = Math.round(num("day", 172, 1, 365)); // sekitar solstis musim panas
 const postOn = q.get("post") !== "0"; // ?post=0 = render mentah (fallback/debug)
@@ -160,7 +160,7 @@ async function main(): Promise<void> {
     toneMapping: "neutral" as const, // default penulis library; ACES bikin langit terlalu gelap
     aoStrength: 0.95,
     bloom: 0.2,
-    godRays: combined ? 0.4 : 0.7,
+    godRays: combined ? 0.4 : 0.95,
     // Refleksi planar + partikel itu mahal dan nyaris tak terlihat di darat.
     planarReflections: !combined,
     particles: combined ? 0.12 : 0.45,
@@ -218,7 +218,7 @@ async function main(): Promise<void> {
     atmo.rayleigh = Math.min(2, atmo.rayleigh * 1.3);
     atmo.aerialStrength = Math.min(1.4, atmo.aerialStrength * 1.05);
     atmo.sunIntensity = Math.min(2, atmo.sunIntensity * 1.35);
-    if (!combined) atmo.hazeDensity = Math.min(2.2, atmo.hazeDensity * 1.5); // lapisan kabut pagi
+    if (!combined) atmo.hazeDensity = Math.min(3, atmo.hazeDensity * 2.1); // lapisan kabut pagi
     const col = i % cols;
     const row = Math.floor(i / cols);
     const ox = combined ? (col - (cols - 1) / 2) * side : 0;
@@ -496,6 +496,17 @@ async function main(): Promise<void> {
     lamp2.position.set(-2.3, 3.2, 3.6);
     cottage.add(lamp2);
     scene.add(cottage);
+    const aboutPoi = pois.find((poi) => poi.id === "about");
+    if (aboutPoi) {
+      const front = new THREE.Vector3(0.9, 0, 7.5).applyAxisAngle(
+        new THREE.Vector3(0, 1, 0), cottage.rotation.y,
+      );
+      aboutPoi.x = cottageSpot.x + front.x;
+      aboutPoi.z = cottageSpot.z + front.z;
+      aboutPoi.group.position.set(
+        aboutPoi.x, groundAt(aboutPoi.x, aboutPoi.z).height, aboutPoi.z,
+      );
+    }
     // Jalan setapak batu dari teras cottage.
     const pathMat = new THREE.MeshStandardMaterial({ color: 0x8b8578, roughness: 1, flatShading: true });
     for (let i = 0; i < 9; i++) {
@@ -559,8 +570,8 @@ async function main(): Promise<void> {
       70,
     );
     for (let i = 0; i < 70; i++) {
-      const spot = findSpot(6, 130, 0.35, 0.95, 30);
-      const s = 0.5 + rng() * 1.9;
+      const spot = findSpot(20, 130, 0.35, 0.95, 30);
+      const s = 0.45 + rng() * 1.25;
       quat.setFromEuler(new THREE.Euler(rng() * 0.6, rng() * Math.PI * 2, rng() * 0.6));
       m4.compose(
         new THREE.Vector3(spot.x, groundAt(spot.x, spot.z).height + s * 0.32, spot.z),
@@ -675,6 +686,7 @@ async function main(): Promise<void> {
   void Promise.race([Promise.all(tiles.map((t) => t.biome.ready)).then(() => true), readyTimeout]).then((ok) => {
     photosNote = ok ? "foto termuat" : "look prosedural";
     loadingEl.classList.add("hide");
+    setTimeout(() => (loadingEl.style.display = "none"), 700);
   });
 
   const stats = {
