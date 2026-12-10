@@ -37,7 +37,8 @@ Tombol di bawah layar mengganti biome (halaman reload). Bisa juga lewat URL:
   `mediterraneanKarst` · `borealTaiga` · `palmLagoon`
 - `?side=240` — ukuran plot dalam meter (120–320; lebih kecil = lebih ringan)
 - `?hour=15.4` — jam matahari (6–20; default sore miring buat bayangan panjang)
-- `?map=combined|single` — default gabungan: 6 biome dalam satu map 3x2 (600x400 m), tombol biome = teleport; `single` = satu biome
+- Default: satu biome Woodland besar (320 m) hutan lumut berkabut + cottage, jamur, batu lumut, batang tumbang
+- `?map=combined` — 6 biome dalam satu map 3x2 (600x400 m), tombol biome = teleport
 - `?quality=ultra|balanced|fast` — preset detail/LOD (default balanced; ultra berat)
 - `?scale=1` — skala render; tanpa parameter = adaptif mengikuti fps
 - `?cloud=0.07` — tutupan awan 0..1 (kecil = langit cerah)

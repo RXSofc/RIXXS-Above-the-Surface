@@ -32,14 +32,14 @@ const num = (k: string, d: number, lo: number, hi: number) =>
     : d;
 const recipe: BiomeRecipeId =
   BIOMES.find((b) => b.id === q.get("biome"))?.id ?? "woodlandMeadow";
-// Map gabungan (default): 6 biome dalam grid 3x2, tiap tile `side` meter.
-// ?map=single = satu biome saja seperti sebelumnya.
-const combined = q.get("map") !== "single";
-const side = num("side", combined ? 200 : 240, 120, 320);
+// Fokus baru Ariiq: SATU biome Woodland besar saja (referensi hutan lumut
+// berkabut + cottage). Map gabungan 6 biome tetap ada via ?map=combined.
+const combined = q.get("map") === "combined";
+const side = num("side", combined ? 200 : 320, 120, 400);
 // Siang-sore: cukup miring buat bayangan + modelling, tapi matahari masih tinggi
 // supaya langit tetap biru cerah (16.2 kemarin langitnya mendung gelap).
-const hour = num("hour", 15.4, 6, 20);
-const cloud = num("cloud", 0.07, 0, 1); // ?cloud=0..1; kecil = langit cerah
+const hour = num("hour", combined ? 15.4 : 9.2, 6, 20); // pagi: sinar miring nembus kanopi
+const cloud = num("cloud", combined ? 0.07 : 0.12, 0, 1); // ?cloud=0..1; kecil = langit cerah
 const day = Math.round(num("day", 172, 1, 365)); // sekitar solstis musim panas
 const postOn = q.get("post") !== "0"; // ?post=0 = render mentah (fallback/debug)
 // Mode HD gratis dari library-nya sendiri: ?quality=ultra|balanced|fast
@@ -119,11 +119,12 @@ async function main(): Promise<void> {
     antialias: true,
     reversedDepthBuffer: true,
   });
+  if (!combined) picker.style.display = "none"; // satu biome, tidak ada yang dipilih
   const coarse = matchMedia("(pointer: coarse)").matches;
   // Ultra+supersampling kemarin bikin fps anjlok 100 -> 21-30 di mesin Ariiq,
   // jadi default sekarang balanced + resolusi adaptif (naik-turun ikut fps).
   // ?quality=ultra dan ?scale= tetap ada buat yang mau maksa HD.
-  const qualityMode = quality ?? "balanced";
+  const qualityMode = quality ?? (combined ? "balanced" : "ultra");
   let scale = num("scale", 1, 0.5, 2);
   const adaptiveScale = !q.has("scale");
   const applyScale = () => {
@@ -159,10 +160,10 @@ async function main(): Promise<void> {
     toneMapping: "neutral" as const, // default penulis library; ACES bikin langit terlalu gelap
     aoStrength: 0.95,
     bloom: 0.2,
-    godRays: combined ? 0.4 : 0.55,
+    godRays: combined ? 0.4 : 0.7,
     // Refleksi planar + partikel itu mahal dan nyaris tak terlihat di darat.
     planarReflections: !combined,
-    particles: combined ? 0.12 : 0.32,
+    particles: combined ? 0.12 : 0.45,
   };
   interface Tile {
     id: BiomeRecipeId;
@@ -208,6 +209,7 @@ async function main(): Promise<void> {
     atmo.rayleigh = Math.min(2, atmo.rayleigh * 1.3);
     atmo.aerialStrength = Math.min(1.4, atmo.aerialStrength * 1.05);
     atmo.sunIntensity = Math.min(2, atmo.sunIntensity * 1.35);
+    if (!combined) atmo.hazeDensity = Math.min(2.2, atmo.hazeDensity * 1.5); // lapisan kabut pagi
     const col = i % cols;
     const row = Math.floor(i / cols);
     const ox = combined ? (col - (cols - 1) / 2) * side : 0;
@@ -365,6 +367,158 @@ async function main(): Promise<void> {
     scene.add(group);
     return { ...def, x: best.x, z: best.z, group, ring, crystal, found: false };
   });
+
+
+  // --- Props referensi Ariiq: cottage tepi air, jamur, batu lumut, batang tumbang ---
+  if (!combined) {
+    let seed = 424242;
+    const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const findSpot = (minD: number, maxD: number, moistLo: number, moistHi: number, maxSlope: number) => {
+      let best = { x: spawnX + 30, z: spawnZ + 30, score: Infinity };
+      for (let i = 0; i < 900; i++) {
+        const ang = rng() * Math.PI * 2;
+        const dist = minD + rng() * (maxD - minD);
+        const x = THREE.MathUtils.clamp(spawnX + Math.cos(ang) * dist, -boundX + 8, boundX - 8);
+        const z = THREE.MathUtils.clamp(spawnZ + Math.sin(ang) * dist, -boundZ + 8, boundZ - 8);
+        const sm = groundAt(x, z);
+        const score =
+          Math.max(0, moistLo - sm.moisture) * 120 +
+          Math.max(0, sm.moisture - moistHi) * 120 +
+          Math.max(0, sm.slopeDeg - maxSlope) * 3 +
+          dist * 0.05;
+        if (score < best.score) best = { x, z, score };
+      }
+      return best;
+    };
+
+    // Cottage: alas batu, dinding kayu, atap curam, jendela menyala hangat.
+    const cottageSpot = findSpot(34, 72, 0.42, 0.78, 12);
+    const cottage = new THREE.Group();
+    const cy = groundAt(cottageSpot.x, cottageSpot.z).height;
+    cottage.position.set(cottageSpot.x, cy - 0.25, cottageSpot.z);
+    cottage.rotation.y = Math.atan2(spawnX - cottageSpot.x, spawnZ - cottageSpot.z);
+    const stone = new THREE.MeshStandardMaterial({ color: 0x6f6a60, roughness: 1, flatShading: true });
+    const timber = new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 0.95 });
+    const darkWood = new THREE.MeshStandardMaterial({ color: 0x3d2c20, roughness: 1 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x2e2a33, roughness: 0.9, flatShading: true });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: 0xffc37a, emissive: 0xff9a3c, emissiveIntensity: 2.4, roughness: 0.4,
+    });
+    const addBox = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, ry = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.rotation.y = ry;
+      cottage.add(m);
+      return m;
+    };
+    addBox(stone, 7.6, 1.1, 6.2, 0, 0.55, 0); // alas batu
+    addBox(timber, 7, 3.4, 5.6, 0, 2.8, 0); // dinding lantai 1
+    addBox(timber, 5.6, 2.6, 4.8, -0.4, 5.6, 0); // lantai 2
+    for (const bx of [-3.4, -1.7, 0, 1.7, 3.4]) addBox(darkWood, 0.22, 3.4, 0.12, bx, 2.8, 2.84);
+    addBox(darkWood, 7.1, 0.24, 0.12, 0, 4.35, 2.84);
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 4.6, 3.6, 4, 1), roofMat);
+    roof.position.set(-0.4, 8.6, 0);
+    roof.rotation.y = Math.PI / 4;
+    roof.scale.set(1.25, 1, 1.05);
+    cottage.add(roof);
+    const roof2 = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 3.4, 2.6, 4, 1), roofMat);
+    roof2.position.set(2.6, 5.9, 0.6);
+    roof2.rotation.y = Math.PI / 4;
+    cottage.add(roof2);
+    addBox(stone, 0.9, 3.4, 0.9, 2.2, 8.2, -1.2); // cerobong
+    addBox(darkWood, 1.15, 2.3, 0.14, 0.9, 2.25, 2.86); // pintu
+    for (const [wx, wy, wz, ww, wh] of [
+      [-2.3, 2.9, 2.86, 1.3, 1.2], [2.6, 2.9, 2.86, 1.1, 1.2],
+      [-0.4, 5.9, 2.46, 1.6, 1.5], [-3.55, 2.9, 0.8, 1.1, 1.1],
+    ] as const) {
+      const win = addBox(glowMat, ww, wh, 0.1, wx, wy, wz, wz > 2 ? 0 : Math.PI / 2);
+      win.position.z = wz;
+    }
+    addBox(darkWood, 2.4, 0.18, 1.4, 0.9, 1.02, 3.6); // teras
+    const lamp = new THREE.PointLight(0xffa050, 30, 26, 1.8);
+    lamp.position.set(0.9, 3.1, 4.2);
+    cottage.add(lamp);
+    const lamp2 = new THREE.PointLight(0xffb060, 14, 18, 1.8);
+    lamp2.position.set(-2.3, 3.2, 3.6);
+    cottage.add(lamp2);
+    scene.add(cottage);
+    // Jalan setapak batu dari teras cottage.
+    const pathMat = new THREE.MeshStandardMaterial({ color: 0x8b8578, roughness: 1, flatShading: true });
+    for (let i = 0; i < 9; i++) {
+      const local = new THREE.Vector3(0.9 + Math.sin(i * 1.3) * 0.5, 0, 4.6 + i * 1.35);
+      local.applyAxisAngle(new THREE.Vector3(0, 1, 0), cottage.rotation.y);
+      const px = cottageSpot.x + local.x;
+      const pz = cottageSpot.z + local.z;
+      const slab = new THREE.Mesh(new THREE.CylinderGeometry(0.55 + rng() * 0.3, 0.65, 0.14, 7), pathMat);
+      slab.position.set(px, groundAt(px, pz).height + 0.05, pz);
+      slab.rotation.y = rng() * Math.PI;
+      scene.add(slab);
+    }
+
+    // Jamur payung merah (instanced): batang + tudung.
+    const shroomSpots: { x: number; y: number; z: number; s: number }[] = [];
+    for (let c = 0; c < 26; c++) {
+      const spot = findSpot(8, 110, 0.5, 0.95, 24);
+      const n = 2 + Math.floor(rng() * 4);
+      for (let i = 0; i < n; i++) {
+        const x = spot.x + (rng() - 0.5) * 2.4;
+        const z = spot.z + (rng() - 0.5) * 2.4;
+        shroomSpots.push({ x, y: groundAt(x, z).height, z, s: 0.5 + rng() * 1.1 });
+      }
+    }
+    const stemIM = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.05, 0.075, 0.42, 7),
+      new THREE.MeshStandardMaterial({ color: 0xf2ead8, roughness: 0.9 }),
+      shroomSpots.length,
+    );
+    const capIM = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0xc22418, roughness: 0.55 }),
+      shroomSpots.length,
+    );
+    const m4 = new THREE.Matrix4();
+    const quat = new THREE.Quaternion();
+    shroomSpots.forEach((sp, i) => {
+      m4.compose(new THREE.Vector3(sp.x, sp.y + 0.21 * sp.s, sp.z), quat, new THREE.Vector3(sp.s, sp.s, sp.s));
+      stemIM.setMatrixAt(i, m4);
+      m4.compose(new THREE.Vector3(sp.x, sp.y + 0.4 * sp.s, sp.z), quat, new THREE.Vector3(sp.s, sp.s * 0.75, sp.s));
+      capIM.setMatrixAt(i, m4);
+    });
+    scene.add(stemIM, capIM);
+
+    // Batu lumut besar (instanced dodecahedron hijau).
+    const rockIM = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(1, 0),
+      new THREE.MeshStandardMaterial({ color: 0x4a6b35, roughness: 1, flatShading: true }),
+      70,
+    );
+    for (let i = 0; i < 70; i++) {
+      const spot = findSpot(6, 130, 0.35, 0.95, 30);
+      const s = 0.5 + rng() * 1.9;
+      quat.setFromEuler(new THREE.Euler(rng() * 0.6, rng() * Math.PI * 2, rng() * 0.6));
+      m4.compose(
+        new THREE.Vector3(spot.x, groundAt(spot.x, spot.z).height + s * 0.32, spot.z),
+        quat,
+        new THREE.Vector3(s, s * (0.62 + rng() * 0.3), s),
+      );
+      rockIM.setMatrixAt(i, m4);
+    }
+    scene.add(rockIM);
+
+    // Batang pohon tumbang melintang di titik basah (referensi sungai).
+    for (let i = 0; i < 5; i++) {
+      const spot = findSpot(14, 100, 0.55, 0.98, 20);
+      const len = 7 + rng() * 6;
+      const log = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.34, len, 9),
+        new THREE.MeshStandardMaterial({ color: 0x6b4e33, roughness: 1 }),
+      );
+      const gy = groundAt(spot.x, spot.z).height;
+      log.position.set(spot.x, gy + 0.55, spot.z);
+      log.rotation.set(0, rng() * Math.PI * 2, Math.PI / 2 - 0.06);
+      scene.add(log);
+    }
+  }
 
   // --- Input: keyboard ---
   const keys = new Set<string>();
