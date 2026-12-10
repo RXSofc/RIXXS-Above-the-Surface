@@ -202,6 +202,15 @@ async function main(): Promise<void> {
         : resolveBiomeDetail(biomeDetailForPreset(qualityMode), {
             post: postDetail,
             grass: { leafShadows: true },
+            // Di atas ultra: pohon detail-penuh bertahan lebih jauh, impostor
+            // (blob low-poly) baru muncul di jarak sangat jauh.
+            ...(qualityMode === "ultra"
+              ? {
+                  trees: { nearPx: 150, farPx: 38, impostorPx: 16, band: 0.3, stochasticBark: true },
+                  flora: { rangeScale: 1.6, minScreenPx: 0.3, lodDistance: 48 },
+                  rocks: { rangeScale: 1.5, minScreenPx: 0.35, lodDistance: 120 },
+                }
+              : {}),
           }),
       climate: { hour, day, cloudCover: cloud },
     });
@@ -331,7 +340,7 @@ async function main(): Promise<void> {
     const group = new THREE.Group();
     group.position.set(best.x, gy, best.z);
 
-    const monolith = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.55, 3.4, 7), stoneMat);
+    const monolith = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.55, 3.4, 24), stoneMat);
     monolith.position.y = 1.55;
     monolith.rotation.y = Math.random() * Math.PI;
     group.add(monolith);
@@ -397,10 +406,55 @@ async function main(): Promise<void> {
     const cy = groundAt(cottageSpot.x, cottageSpot.z).height;
     cottage.position.set(cottageSpot.x, cy - 0.25, cottageSpot.z);
     cottage.rotation.y = Math.atan2(spawnX - cottageSpot.x, spawnZ - cottageSpot.z);
-    const stone = new THREE.MeshStandardMaterial({ color: 0x6f6a60, roughness: 1, flatShading: true });
-    const timber = new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 0.95 });
+    // Tekstur prosedural (canvas) biar permukaan tidak polos low-poly.
+    const makeTex = (draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) => {
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = 256;
+      draw(cv.getContext("2d")!, 256, 256);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    };
+    const plankTex = makeTex((g, w, h) => {
+      g.fillStyle = "#6a4c34"; g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 32) {
+        g.fillStyle = `rgba(${40 + Math.random() * 30},${26 + Math.random() * 18},14,0.55)`;
+        g.fillRect(0, y, w, 3);
+        for (let i = 0; i < 26; i++) {
+          g.strokeStyle = `rgba(30,20,10,${0.12 + Math.random() * 0.2})`;
+          g.beginPath();
+          const yy = y + 4 + Math.random() * 26;
+          g.moveTo(0, yy); g.bezierCurveTo(w * 0.3, yy + 3, w * 0.7, yy - 3, w, yy);
+          g.stroke();
+        }
+      }
+    });
+    plankTex.repeat.set(3, 2);
+    const stoneTex = makeTex((g, w, h) => {
+      g.fillStyle = "#57534b"; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 90; i++) {
+        const x = Math.random() * w, y = Math.random() * h, r = 12 + Math.random() * 30;
+        g.fillStyle = `rgb(${95 + Math.random() * 45},${90 + Math.random() * 38},${78 + Math.random() * 30})`;
+        g.beginPath(); g.ellipse(x, y, r, r * 0.72, Math.random() * 3, 0, 7); g.fill();
+        g.strokeStyle = "rgba(35,32,26,0.7)"; g.stroke();
+      }
+    });
+    stoneTex.repeat.set(3, 1);
+    const shingleTex = makeTex((g, w, h) => {
+      g.fillStyle = "#26222b"; g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 26)
+        for (let x = -20; x < w; x += 36) {
+          g.fillStyle = `rgb(${42 + Math.random() * 22},${38 + Math.random() * 18},${48 + Math.random() * 22})`;
+          g.fillRect(x + ((y / 26) % 2) * 18, y, 34, 24);
+        }
+    });
+    shingleTex.repeat.set(4, 3);
+    const stone = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 1 });
+    const timber = new THREE.MeshStandardMaterial({ map: plankTex, roughness: 0.95 });
     const darkWood = new THREE.MeshStandardMaterial({ color: 0x3d2c20, roughness: 1 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x2e2a33, roughness: 0.9, flatShading: true });
+    const roofMat = new THREE.MeshStandardMaterial({ map: shingleTex, roughness: 0.9 });
     const glowMat = new THREE.MeshStandardMaterial({
       color: 0xffc37a, emissive: 0xff9a3c, emissiveIntensity: 2.4, roughness: 0.4,
     });
@@ -467,12 +521,12 @@ async function main(): Promise<void> {
       }
     }
     const stemIM = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.05, 0.075, 0.42, 7),
+      new THREE.CylinderGeometry(0.05, 0.075, 0.42, 12),
       new THREE.MeshStandardMaterial({ color: 0xf2ead8, roughness: 0.9 }),
       shroomSpots.length,
     );
     const capIM = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.SphereGeometry(0.24, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: 0xc22418, roughness: 0.55 }),
       shroomSpots.length,
     );
@@ -487,9 +541,21 @@ async function main(): Promise<void> {
     scene.add(stemIM, capIM);
 
     // Batu lumut besar (instanced dodecahedron hijau).
+    const rockGeo = new THREE.IcosahedronGeometry(1, 3);
+    {
+      const pos = rockGeo.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const n = 1 + 0.16 * Math.sin(v.x * 5.1) * Math.cos(v.y * 4.3) + 0.1 * Math.sin(v.z * 7.7);
+        v.multiplyScalar(n);
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      rockGeo.computeVertexNormals();
+    }
     const rockIM = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(1, 0),
-      new THREE.MeshStandardMaterial({ color: 0x4a6b35, roughness: 1, flatShading: true }),
+      rockGeo,
+      new THREE.MeshStandardMaterial({ color: 0x4a6b35, roughness: 1 }),
       70,
     );
     for (let i = 0; i < 70; i++) {
@@ -510,7 +576,7 @@ async function main(): Promise<void> {
       const spot = findSpot(14, 100, 0.55, 0.98, 20);
       const len = 7 + rng() * 6;
       const log = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.34, len, 9),
+        new THREE.CylinderGeometry(0.22, 0.34, len, 18),
         new THREE.MeshStandardMaterial({ color: 0x6b4e33, roughness: 1 }),
       );
       const gy = groundAt(spot.x, spot.z).height;
