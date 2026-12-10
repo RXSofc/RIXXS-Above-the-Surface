@@ -212,18 +212,17 @@ async function main(): Promise<void> {
     const row = Math.floor(i / cols);
     const ox = combined ? (col - (cols - 1) / 2) * side : 0;
     const oz = combined ? (row - (rows - 1) / 2) * side : 0;
-    // Ratakan tinggi rata-rata tepi tile supaya sambungan antar-biome tidak
-    // jadi tebing setinggi beda elevasi resepnya.
-    let edgeSum = 0;
-    let edgeN = 0;
-    for (let k = 0; k <= 8; k++) {
-      const u = -side / 2 + (k / 8) * side;
-      for (const [ex, ez] of [[u, -side / 2], [u, side / 2], [-side / 2, u], [side / 2, u]] as const) {
-        edgeSum += b.substrate.sampleCpu(ex, ez).height;
-        edgeN++;
-      }
-    }
-    const yOff = combined ? -(edgeSum / edgeN) : 0;
+    // Samakan level dasar tile: pakai persentil-40 tinggi seluruh tile.
+    // Rata-rata tepi kemarin bikin tile tetangga melayang jadi lempengan
+    // di udara (resep pesisir/pegunungan tepinya ekstrem).
+    const heights: number[] = [];
+    for (let gx = 0; gx <= 12; gx++)
+      for (let gz = 0; gz <= 12; gz++)
+        heights.push(
+          b.substrate.sampleCpu(-side / 2 + (gx / 12) * side, -side / 2 + (gz / 12) * side).height,
+        );
+    heights.sort((a, b2) => a - b2);
+    const yOff = combined ? -heights[Math.floor(heights.length * 0.4)] : 0;
     b.object.position.set(ox, yOff, oz);
     if (combined) b.horizon.object.visible = false; // horizon 5.5km menutupi tile lain
     if (def.id !== recipe) b.sky.mesh.visible = false; // satu kubah langit saja
