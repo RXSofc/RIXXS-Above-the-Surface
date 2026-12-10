@@ -9,6 +9,7 @@
 import * as THREE from "three/webgpu";
 import {
   biomeDetailForPreset,
+  resolveBiomeDetail,
   createBiome,
   createBiomePostPipeline,
   sampleCanopyCpu,
@@ -38,6 +39,13 @@ const hour = num("hour", 15.4, 6, 20);
 const cloud = num("cloud", 0.07, 0, 1); // ?cloud=0..1; kecil = langit cerah
 const day = Math.round(num("day", 172, 1, 365)); // sekitar solstis musim panas
 const postOn = q.get("post") !== "0"; // ?post=0 = render mentah (fallback/debug)
+// Mode HD gratis dari library-nya sendiri: ?quality=ultra|balanced|fast
+// (default ultra di desktop, balanced di HP) + ?scale= supersampling render.
+const qualityParam = q.get("quality");
+const quality =
+  qualityParam === "ultra" || qualityParam === "balanced" || qualityParam === "fast"
+    ? qualityParam
+    : null;
 
 const $ = (id: string) => document.getElementById(id)!;
 const statusEl = $("status");
@@ -103,15 +111,18 @@ async function main(): Promise<void> {
     antialias: true,
     reversedDepthBuffer: true,
   });
-  // HP: cap 1.5 biar post pipeline tetap ringan; desktop boleh 2 buat ketajaman.
   const coarse = matchMedia("(pointer: coarse)").matches;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1.5 : 2));
+  const qualityMode = quality ?? (coarse ? "balanced" : "ultra");
+  // Supersampling: desktop ultra render 1.25x di atas DPR (cap 2.5) buat tepi
+  // daun/batu yang bersih; HP tetap cap 1.5 biar fps aman. ?scale= menimpa.
+  const scale = num("scale", coarse ? 1 : qualityMode === "ultra" ? 1.25 : 1, 0.5, 2);
+  renderer.setPixelRatio(Math.min(devicePixelRatio * scale, coarse ? 1.5 : 2.5));
   renderer.setSize(innerWidth, innerHeight, false);
   await renderer.init();
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(
-    58,
+    55, // FOV sedikit lebih sempit: distorsi tepi berkurang, terasa lebih fotografis
     innerWidth / Math.max(1, innerHeight),
     0.08,
     2000,
@@ -123,9 +134,9 @@ async function main(): Promise<void> {
   statusEl.textContent = "Menyelesaikan ekosistem…";
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
 
-  // Pencahayaan realistis = detail post kelas ultra (AO, contact shadow, god rays,
-  // bloom, auto-exposure, near shadow) di atas LOD balanced, + bayangan daun di rumput.
-  // Tanpa post pipeline (render mentah) hasilnya datar/pucat seperti screenshot awal.
+  // HD + realistis = preset detail PENUH (ultra: LOD pohon/batu/flora lebih jauh,
+  // stochastic bark, grass reach lebih panjang) + post ultra + bayangan daun rumput.
+  // Kemarin cuma post-nya yang ultra, LOD-nya masih balanced.
   const postDetail = {
     ...biomeDetailForPreset("ultra").post,
     enabled: postOn,
@@ -138,7 +149,10 @@ async function main(): Promise<void> {
     recipe,
     side,
     look: "real",
-    detail: { post: postDetail, grass: { leafShadows: true } },
+    detail: resolveBiomeDetail(biomeDetailForPreset(qualityMode), {
+      post: postDetail,
+      grass: { leafShadows: true },
+    }),
     climate: {
       hour,
       day,
@@ -459,7 +473,7 @@ async function main(): Promise<void> {
       lastReport = now;
       statusEl.textContent =
         `${stats.treeCount} pohon · ${stats.rockCount} batu · ${stats.floraCount} tanaman · ` +
-        `${photosNote} · ${fps.toFixed(0)} fps`;
+        `${photosNote} · ${qualityMode} ${scale}x · ${fps.toFixed(0)} fps`;
     }
   });
 

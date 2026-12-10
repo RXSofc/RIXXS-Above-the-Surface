@@ -37,6 +37,9 @@ Tombol di bawah layar mengganti biome (halaman reload). Bisa juga lewat URL:
   `mediterraneanKarst` · `borealTaiga` · `palmLagoon`
 - `?side=240` — ukuran plot dalam meter (120–320; lebih kecil = lebih ringan)
 - `?hour=15.4` — jam matahari (6–20; default sore miring buat bayangan panjang)
+- `?quality=ultra|balanced|fast` — preset detail/LOD (default ultra desktop, balanced HP)
+- `?scale=1.25` — supersampling render (desktop ultra default 1.25x)
+- `?cloud=0.07` — tutupan awan 0..1 (kecil = langit cerah)
 - `?post=0` — matikan HDR post pipeline (AO/god rays/auto-exposure/tone mapping), render mentah
 - `?day=172` — hari dalam setahun / musim (1–365)
 
