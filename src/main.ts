@@ -457,7 +457,7 @@ async function main(): Promise<void> {
     const darkWood = new THREE.MeshStandardMaterial({ color: 0x3d2c20, roughness: 1 });
     const roofMat = new THREE.MeshStandardMaterial({ map: shingleTex, roughness: 0.9 });
     const glowMat = new THREE.MeshStandardMaterial({
-      color: 0xffc37a, emissive: 0xff9a3c, emissiveIntensity: 2.4, roughness: 0.4,
+      color: 0xffc37a, emissive: 0xff9a3c, emissiveIntensity: 1.15, roughness: 0.4,
     });
     const addBox = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, ry = 0) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -539,7 +539,7 @@ async function main(): Promise<void> {
     sun.shadow.camera.near = 10;
     sun.shadow.camera.far = 260;
     sun.shadow.bias = -0.0006;
-    scene.fog = new THREE.FogExp2(0xc8dccb, 0.0042);
+    scene.fog = new THREE.FogExp2(0xd4e2d2, 0.0026);
 
     const archetypes: [string, number][] = [
       ["Oak Large", 90], ["Oak Medium", 80], ["Ash Large", 70],
@@ -579,12 +579,12 @@ async function main(): Promise<void> {
 
     // --- Light shaft palsu di celah kanopi (additive, miring ikut matahari) ---
     const shaftMat = new THREE.MeshBasicMaterial({
-      color: 0xfff3cf, transparent: true, opacity: 0.055,
+      color: 0xfff3cf, transparent: true, opacity: 0.02,
       blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
     });
-    const shaftGeo = new THREE.CylinderGeometry(0.7, 2.6, 30, 12, 1, true);
-    for (let i = 0; i < 26; i++) {
-      const spot = findSpot(10, 120, 0.3, 0.95, 26);
+    const shaftGeo = new THREE.CylinderGeometry(0.45, 1.5, 30, 12, 1, true);
+    for (let i = 0; i < 18; i++) {
+      const spot = findSpot(16, 120, 0.3, 0.95, 26);
       const shaft = new THREE.Mesh(shaftGeo, shaftMat);
       const gy = groundAt(spot.x, spot.z).height;
       shaft.position.set(spot.x, gy + 13, spot.z);
@@ -607,7 +607,7 @@ async function main(): Promise<void> {
     const motes = new THREE.Points(
       moteGeo,
       new THREE.PointsMaterial({
-        color: 0xffe9b8, size: 0.14, transparent: true, opacity: 0.75,
+        color: 0xffe9b8, size: 0.11, transparent: true, opacity: 0.5,
         blending: THREE.AdditiveBlending, depthWrite: false,
       }),
     );
