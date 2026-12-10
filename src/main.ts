@@ -32,7 +32,10 @@ const num = (k: string, d: number, lo: number, hi: number) =>
     : d;
 const recipe: BiomeRecipeId =
   BIOMES.find((b) => b.id === q.get("biome"))?.id ?? "woodlandMeadow";
-const side = num("side", 240, 120, 320);
+// Map gabungan (default): 6 biome dalam grid 3x2, tiap tile `side` meter.
+// ?map=single = satu biome saja seperti sebelumnya.
+const combined = q.get("map") !== "single";
+const side = num("side", combined ? 200 : 240, 120, 320);
 // Siang-sore: cukup miring buat bayangan + modelling, tapi matahari masih tinggi
 // supaya langit tetap biru cerah (16.2 kemarin langitnya mendung gelap).
 const hour = num("hour", 15.4, 6, 20);
@@ -52,18 +55,23 @@ const statusEl = $("status");
 const loadingEl = $("loading");
 const loadingText = $("loading-text");
 
-// --- Pemilih biome: reload halaman (rebuild in-place berisiko bocor GPU) ---
+// --- Pemilih biome: di map gabungan = teleport ke tile biome itu ---
+let teleportTo: ((id: BiomeRecipeId) => void) | null = null;
+const pickerBtns = new Map<BiomeRecipeId, HTMLButtonElement>();
 const picker = $("biome-picker");
 for (const b of BIOMES) {
   const btn = document.createElement("button");
   btn.textContent = b.label;
   btn.className = b.id === recipe ? "active" : "";
   btn.addEventListener("click", () => {
-    if (b.id === recipe) return;
-    const next = new URLSearchParams(location.search);
-    next.set("biome", b.id);
-    location.search = next.toString();
+    if (teleportTo) teleportTo(b.id);
+    else {
+      const next = new URLSearchParams(location.search);
+      next.set("biome", b.id);
+      location.search = next.toString();
+    }
   });
+  pickerBtns.set(b.id, btn);
   picker.appendChild(btn);
 }
 
@@ -82,15 +90,15 @@ interface Poi {
 }
 
 const POI_DEFS = [
-  { id: "about", title: "About", bearingDeg: -18, distance: 34,
+  { id: "about", biome: "woodlandMeadow" as BiomeRecipeId, title: "About", bearingDeg: -18, distance: 34,
     body: "Halo, gue Ariiq. Ini versi darat dari dunia RIXXS — placeholder, isi aslinya menyusul." },
-  { id: "projects", title: "Projects", bearingDeg: 38, distance: 52,
+  { id: "projects", biome: "mediterraneanKarst" as BiomeRecipeId, title: "Projects", bearingDeg: 38, distance: 52,
     body: "Proyek-proyek pilihan akan berdiri di sini. Placeholder dulu, monolitnya yang penting." },
-  { id: "skills", title: "Skills", bearingDeg: 105, distance: 44,
+  { id: "skills", biome: "montaneValley" as BiomeRecipeId, title: "Skills", bearingDeg: 105, distance: 44,
     body: "Keahlian & tools andalan. Nanti diisi daftar aslinya." },
-  { id: "interests", title: "Interests", bearingDeg: -95, distance: 48,
+  { id: "interests", biome: "palmLagoon" as BiomeRecipeId, title: "Interests", bearingDeg: -95, distance: 48,
     body: "Hal-hal yang gue suka di luar kode. Placeholder singkat." },
-  { id: "contact", title: "Contact", bearingDeg: 168, distance: 62,
+  { id: "contact", biome: "danishCoastalHeath" as BiomeRecipeId, title: "Contact", bearingDeg: 168, distance: 62,
     body: "Cara menghubungi gue akan ditaruh di titik ini." },
 ];
 
@@ -112,12 +120,17 @@ async function main(): Promise<void> {
     reversedDepthBuffer: true,
   });
   const coarse = matchMedia("(pointer: coarse)").matches;
-  const qualityMode = quality ?? (coarse ? "balanced" : "ultra");
-  // Supersampling: desktop ultra render 1.25x di atas DPR (cap 2.5) buat tepi
-  // daun/batu yang bersih; HP tetap cap 1.5 biar fps aman. ?scale= menimpa.
-  const scale = num("scale", coarse ? 1 : qualityMode === "ultra" ? 1.25 : 1, 0.5, 2);
-  renderer.setPixelRatio(Math.min(devicePixelRatio * scale, coarse ? 1.5 : 2.5));
-  renderer.setSize(innerWidth, innerHeight, false);
+  // Ultra+supersampling kemarin bikin fps anjlok 100 -> 21-30 di mesin Ariiq,
+  // jadi default sekarang balanced + resolusi adaptif (naik-turun ikut fps).
+  // ?quality=ultra dan ?scale= tetap ada buat yang mau maksa HD.
+  const qualityMode = quality ?? "balanced";
+  let scale = num("scale", 1, 0.5, 2);
+  const adaptiveScale = !q.has("scale");
+  const applyScale = () => {
+    renderer.setPixelRatio(Math.min(devicePixelRatio * scale, coarse ? 1.5 : 2));
+    renderer.setSize(innerWidth, innerHeight, false);
+  };
+  applyScale();
   await renderer.init();
 
   const scene = new THREE.Scene();
@@ -148,38 +161,89 @@ async function main(): Promise<void> {
     bloom: 0.2,
     godRays: 0.55,
   };
-  const biome = createBiome({
-    recipe,
-    side,
-    look: "real",
-    detail: resolveBiomeDetail(biomeDetailForPreset(qualityMode), {
-      post: postDetail,
-      grass: { leafShadows: true },
-    }),
-    climate: {
-      hour,
-      day,
-      cloudCover: cloud, // 0.28 kemarin = overcast slate menutupi langit
-    },
-  });
-  // Langit cerah: turbidity/haze resep JANGAN didorong (itu yang bikin mendung),
-  // Rayleigh + intensitas matahari dinaikkan supaya biru langitnya hidup lagi
-  // setelah tone mapping, aerial perspective sedikit saja buat lapisan jarak.
-  const atmo = biome.climate.atmosphere;
-  atmo.rayleigh = Math.min(2, atmo.rayleigh * 1.3);
-  atmo.aerialStrength = Math.min(1.4, atmo.aerialStrength * 1.05);
-  atmo.sunIntensity = Math.min(2, atmo.sunIntensity * 1.35);
-  scene.add(biome.object);
+  interface Tile {
+    id: BiomeRecipeId;
+    label: string;
+    biome: ReturnType<typeof createBiome>;
+    ox: number;
+    oz: number;
+    yOff: number;
+  }
+  const cols = combined ? 3 : 1;
+  const rows = combined ? 2 : 1;
+  const tileDefs = combined ? BIOMES : BIOMES.filter((b) => b.id === recipe);
+  const tiles: Tile[] = [];
+  for (let i = 0; i < tileDefs.length; i++) {
+    const def = tileDefs[i];
+    loadingText.textContent = combined
+      ? `Menanam ${def.label} (${i + 1}/${tileDefs.length})…`
+      : "Menyelesaikan ekosistem… menanam pohon, rumput, dan batu.";
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
+    const b = createBiome({
+      recipe: def.id,
+      side,
+      look: "real",
+      seed: 1337 + i * 7919,
+      detail: resolveBiomeDetail(biomeDetailForPreset(qualityMode), {
+        post: postDetail,
+        grass: { leafShadows: true },
+      }),
+      climate: { hour, day, cloudCover: cloud },
+    });
+    const atmo = b.climate.atmosphere;
+    atmo.rayleigh = Math.min(2, atmo.rayleigh * 1.3);
+    atmo.aerialStrength = Math.min(1.4, atmo.aerialStrength * 1.05);
+    atmo.sunIntensity = Math.min(2, atmo.sunIntensity * 1.35);
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const ox = combined ? (col - (cols - 1) / 2) * side : 0;
+    const oz = combined ? (row - (rows - 1) / 2) * side : 0;
+    // Ratakan tinggi rata-rata tepi tile supaya sambungan antar-biome tidak
+    // jadi tebing setinggi beda elevasi resepnya.
+    let edgeSum = 0;
+    let edgeN = 0;
+    for (let k = 0; k <= 8; k++) {
+      const u = -side / 2 + (k / 8) * side;
+      for (const [ex, ez] of [[u, -side / 2], [u, side / 2], [-side / 2, u], [side / 2, u]] as const) {
+        edgeSum += b.substrate.sampleCpu(ex, ez).height;
+        edgeN++;
+      }
+    }
+    const yOff = combined ? -(edgeSum / edgeN) : 0;
+    b.object.position.set(ox, yOff, oz);
+    if (combined) b.horizon.object.visible = false; // horizon 5.5km menutupi tile lain
+    if (def.id !== recipe) b.sky.mesh.visible = false; // satu kubah langit saja
+    scene.add(b.object);
+    tiles.push({ id: def.id, label: def.label, biome: b, ox, oz, yOff });
+  }
+  const primary = tiles.find((t) => t.id === recipe) ?? tiles[0];
+  // Kubah langit primary dilepas ke scene supaya tetap tampil walau tile-nya
+  // sedang di-cull karena jauh dari pemain.
+  scene.attach(primary.biome.sky.mesh);
+  primary.biome.sky.mesh.visible = true;
+  const biome = primary.biome;
 
   // HDR post pipeline resmi library (yang dipakai lab-nya): GTAO, contact shadow,
   // god rays, auto-exposure adaptasi mata, bloom selektif, tone mapping Neutral.
   const post = createBiomePostPipeline(renderer, scene, camera, postDetail);
   $("biome-name").textContent = `${biome.recipe.title} — ${biome.recipe.subtitle}`;
 
-  const groundAt = (x: number, z: number) => biome.substrate.sampleCpu(x, z);
+  const tileAt = (x: number, z: number): Tile => {
+    if (!combined) return primary;
+    const col = Math.min(cols - 1, Math.max(0, Math.floor(x / side + cols / 2)));
+    const row = Math.min(rows - 1, Math.max(0, Math.floor(z / side + rows / 2)));
+    return tiles[row * cols + col];
+  };
+  const groundAt = (x: number, z: number) => {
+    const tile = tileAt(x, z);
+    const s = tile.biome.substrate.sampleCpu(x - tile.ox, z - tile.oz);
+    return { ...s, height: s.height + tile.yOff, tile };
+  };
 
-  // Spawn di titik vista resep, tapi setinggi mata manusia.
-  const [spawnX, spawnZ, , spawnYaw, spawnPitch] = biome.recipe.vista;
+  // Spawn di titik vista biome pilihan, tapi setinggi mata manusia.
+  const [vistaX, vistaZ, , spawnYaw, spawnPitch] = biome.recipe.vista;
+  const spawnX = vistaX + primary.ox;
+  const spawnZ = vistaZ + primary.oz;
   const EYE = 1.7;
   const player = {
     x: spawnX,
@@ -191,7 +255,20 @@ async function main(): Promise<void> {
     vz: 0,
     bobPhase: 0,
   };
-  const bound = side / 2 - 6;
+  const boundX = (cols * side) / 2 - 6;
+  const boundZ = (rows * side) / 2 - 6;
+  teleportTo = (id) => {
+    const tile = tiles.find((t) => t.id === id);
+    if (!tile) return;
+    const [vx, vz, , vyaw, vpitch] = tile.biome.recipe.vista;
+    player.x = vx + tile.ox;
+    player.z = vz + tile.oz;
+    player.y = groundAt(player.x, player.z).height + EYE;
+    player.yaw = vyaw;
+    player.pitch = THREE.MathUtils.clamp(vpitch, -0.35, 0.35);
+    player.vx = 0;
+    player.vz = 0;
+  };
 
   // --- Cahaya hanya untuk objek kita (biome memakai shading TSL-nya sendiri) ---
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.4);
@@ -207,17 +284,23 @@ async function main(): Promise<void> {
     flatShading: true,
   });
   const pois: Poi[] = POI_DEFS.map((def) => {
+    // Tiap monolit tinggal di biome-nya sendiri (map gabungan) / biome aktif (single).
+    const tile = tiles.find((t) => t.id === def.biome) ?? primary;
+    const [tvx, tvz, , tvyaw] = tile.biome.recipe.vista;
+    const anchorX = tvx + tile.ox;
+    const anchorZ = tvz + tile.oz;
+    const localBound = side / 2 - 10;
     // Cari tanah yang layak di sekitar target: landai, tidak terlalu basah (hindari air).
-    let best = { x: spawnX, z: spawnZ, score: Infinity };
+    let best = { x: anchorX, z: anchorZ, score: Infinity };
     for (let ring = 0; ring < 6; ring++) {
       for (let step = 0; step < 12; step++) {
         const ang = ((def.bearingDeg + step * 15 * (step % 2 ? 1 : -1)) * Math.PI) / 180;
         const dist = def.distance + ring * 7 * (ring % 2 ? 1 : -1);
         // bearing 0 = arah pandang awal spawn
-        const dirX = -Math.sin(spawnYaw + ang);
-        const dirZ = -Math.cos(spawnYaw + ang);
-        const x = THREE.MathUtils.clamp(spawnX + dirX * dist, -bound + 4, bound - 4);
-        const z = THREE.MathUtils.clamp(spawnZ + dirZ * dist, -bound + 4, bound - 4);
+        const dirX = -Math.sin(tvyaw + ang);
+        const dirZ = -Math.cos(tvyaw + ang);
+        const x = tile.ox + THREE.MathUtils.clamp(tvx + dirX * dist, -localBound, localBound);
+        const z = tile.oz + THREE.MathUtils.clamp(tvz + dirZ * dist, -localBound, localBound);
         const s = groundAt(x, z);
         const score = s.slopeDeg * 2 + Math.max(0, s.moisture - 0.55) * 90 + ring * 4 + step;
         if (score < best.score) best = { x, z, score };
@@ -356,12 +439,17 @@ async function main(): Promise<void> {
   // --- Loading selesai saat foto-foto library termuat ---
   let photosNote = "memuat foto…";
   const readyTimeout = new Promise<boolean>((r) => setTimeout(() => r(false), 25000));
-  void Promise.race([biome.ready, readyTimeout]).then((ok) => {
+  void Promise.race([Promise.all(tiles.map((t) => t.biome.ready)).then(() => true), readyTimeout]).then((ok) => {
     photosNote = ok ? "foto termuat" : "look prosedural";
     loadingEl.classList.add("hide");
   });
 
-  const stats = biome.stats;
+  const stats = {
+    treeCount: tiles.reduce((a, t) => a + t.biome.stats.treeCount, 0),
+    rockCount: tiles.reduce((a, t) => a + t.biome.stats.rockCount, 0),
+    floraCount: tiles.reduce((a, t) => a + t.biome.stats.floraCount, 0),
+  };
+  let lastTileId: BiomeRecipeId | null = null;
   let frames = 0;
   let lastReport = performance.now();
   let lastNow = performance.now();
@@ -386,7 +474,7 @@ async function main(): Promise<void> {
       strafe /= mag;
     }
     const sprint = keys.has("ShiftLeft") || keys.has("ShiftRight");
-    const speed = sprint ? 11 : 5.5;
+    const speed = sprint ? 16 : 6.5; // map gabungan 600x400 m, jalan harus lebih ngebut
     const sinY = Math.sin(player.yaw);
     const cosY = Math.cos(player.yaw);
     const targetVx = (-sinY * fwd + cosY * strafe) * speed;
@@ -394,8 +482,8 @@ async function main(): Promise<void> {
     const blend = 1 - Math.exp(-dt * 8);
     player.vx += (targetVx - player.vx) * blend;
     player.vz += (targetVz - player.vz) * blend;
-    player.x = THREE.MathUtils.clamp(player.x + player.vx * dt, -bound, bound);
-    player.z = THREE.MathUtils.clamp(player.z + player.vz * dt, -bound, bound);
+    player.x = THREE.MathUtils.clamp(player.x + player.vx * dt, -boundX, boundX);
+    player.z = THREE.MathUtils.clamp(player.z + player.vz * dt, -boundZ, boundZ);
 
     // Ikuti tanah dengan smoothing + head-bob sangat halus.
     const groundY = groundAt(player.x, player.z).height + EYE;
@@ -440,10 +528,40 @@ async function main(): Promise<void> {
       panel.classList.remove("show");
     }
 
-    biome.update(renderer, camera, t);
+    const curTile = tileAt(player.x, player.z);
+    for (const tile of tiles) {
+      // Culling tile jauh: hemat update shadow/LOD + draw. 430 m masih
+      // menutupi pandangan dari tile mana pun ke tetangganya.
+      const dx = Math.max(0, Math.abs(player.x - tile.ox) - side / 2);
+      const dz = Math.max(0, Math.abs(player.z - tile.oz) - side / 2);
+      const near = Math.hypot(dx, dz) < 430;
+      tile.biome.object.visible = near;
+      if (!near) continue;
+      // biome.update membaca posisi kamera sebagai koordinat lokal tile.
+      camera.position.x -= tile.ox;
+      camera.position.y -= tile.yOff;
+      camera.position.z -= tile.oz;
+      camera.updateMatrixWorld();
+      tile.biome.update(renderer, camera, t);
+      camera.position.x += tile.ox;
+      camera.position.y += tile.yOff;
+      camera.position.z += tile.oz;
+      camera.updateMatrixWorld();
+    }
+    // HUD + picker mengikuti biome tempat pemain berdiri.
+    if (curTile.id !== lastTileId) {
+      lastTileId = curTile.id;
+      $("biome-name").textContent =
+        `${curTile.biome.recipe.title} — ${curTile.biome.recipe.subtitle}` +
+        (combined ? " · map gabungan 6 biome" : "");
+      for (const [id, btn] of pickerBtns) btn.className = id === curTile.id ? "active" : "";
+    }
 
     // Monolit ikut arah + warna matahari biome yang sebenarnya, bukan lampu tetap.
-    const env = biome.trees.environment;
+    const env = curTile.biome.trees.environment;
+    primary.biome.sky.update(
+      env.sun, env.sunTint, env.shadeTint, t * 0.004, t * 0.002, cloud, camera.position,
+    );
     sun.position.set(
       player.x + env.sun.x * 90,
       player.y + Math.max(12, env.sun.y * 90),
@@ -458,9 +576,11 @@ async function main(): Promise<void> {
       post.update({
         sun: env.sun,
         sunTint: env.sunTint,
-        sunElevDeg: biome.stats.sunElevationDeg,
-        shelterAtCam: sampleCanopyCpu(biome.canopy.fields, player.x, player.z).shelter,
-        snow: biome.stats.snow,
+        sunElevDeg: curTile.biome.stats.sunElevationDeg,
+        shelterAtCam: sampleCanopyCpu(
+          curTile.biome.canopy.fields, player.x - curTile.ox, player.z - curTile.oz,
+        ).shelter,
+        snow: curTile.biome.stats.snow,
         dt,
       });
       post.render();
@@ -474,16 +594,20 @@ async function main(): Promise<void> {
       const fps = (frames * 1000) / (now - lastReport);
       frames = 0;
       lastReport = now;
+      if (adaptiveScale && now > 6000) {
+        if (fps < 32 && scale > 0.65) { scale = Math.max(0.65, scale * 0.85); applyScale(); }
+        else if (fps > 55 && scale < 1.15) { scale = Math.min(1.15, scale * 1.08); applyScale(); }
+      }
       statusEl.textContent =
         `${stats.treeCount} pohon · ${stats.rockCount} batu · ${stats.floraCount} tanaman · ` +
-        `${photosNote} · ${qualityMode} ${scale}x · ${fps.toFixed(0)} fps`;
+        `${photosNote} · ${qualityMode} ${scale.toFixed(2)}x · ${fps.toFixed(0)} fps`;
     }
   });
 
   addEventListener("pagehide", () => {
     renderer.setAnimationLoop(null);
     post.dispose();
-    biome.dispose();
+    for (const tile of tiles) tile.biome.dispose();
     renderer.dispose();
   });
 }
