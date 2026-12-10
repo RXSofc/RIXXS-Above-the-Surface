@@ -176,6 +176,15 @@ async function main(): Promise<void> {
   const rows = combined ? 2 : 1;
   const tileDefs = combined ? BIOMES : BIOMES.filter((b) => b.id === recipe);
   const tiles: Tile[] = [];
+  // Strategi HD-tapi-ngebut: tile tempat pemain berdiri = ultra penuh,
+  // tile tetangga = fast (cuma latar), tile jauh disembunyikan. Kualitas
+  // yang dilihat mata tetap HD, yang dibayar GPU cuma satu tile mahal.
+  const tierDetail = (tier: "ultra" | "fast") =>
+    resolveBiomeDetail(biomeDetailForPreset(tier), {
+      post: postDetail,
+      grass: { leafShadows: tier === "ultra" },
+    });
+  const tiered = combined && !quality; // ?quality= eksplisit = hormati semua tile
   for (let i = 0; i < tileDefs.length; i++) {
     const def = tileDefs[i];
     loadingText.textContent = combined
@@ -187,17 +196,12 @@ async function main(): Promise<void> {
       side,
       look: "real",
       seed: 1337 + i * 7919,
-      detail: resolveBiomeDetail(biomeDetailForPreset(qualityMode), {
-        post: postDetail,
-        grass: { leafShadows: true, ...(combined && qualityMode === "balanced" ? { amount: 0.65 } : {}) },
-        ...(combined && qualityMode === "balanced"
-          ? {
-              trees: { nearPx: 300, farPx: 95, impostorPx: 45 },
-              flora: { densityScale: 0.65, rangeScale: 0.85 },
-              rocks: { densityScale: 0.8, rangeScale: 0.9 },
-            }
-          : {}),
-      }),
+      detail: tiered
+        ? tierDetail(def.id === recipe ? "ultra" : "fast")
+        : resolveBiomeDetail(biomeDetailForPreset(qualityMode), {
+            post: postDetail,
+            grass: { leafShadows: true },
+          }),
       climate: { hour, day, cloudCover: cloud },
     });
     const atmo = b.climate.atmosphere;
@@ -549,9 +553,9 @@ async function main(): Promise<void> {
       const dx = Math.max(0, Math.abs(player.x - tile.ox) - side / 2);
       const dz = Math.max(0, Math.abs(player.z - tile.oz) - side / 2);
       const rectDist = Math.hypot(dx, dz);
-      tile.biome.object.visible = rectDist < 300;
+      tile.biome.object.visible = rectDist < 260;
       if (!tile.biome.object.visible) continue;
-      const cadence = tile === curTile ? 1 : rectDist < 120 ? 3 : 8;
+      const cadence = tile === curTile ? 1 : 4;
       if (cadence > 1 && (frameNo + ti) % cadence !== 0) continue;
       // biome.update membaca posisi kamera sebagai koordinat lokal tile.
       camera.position.x -= tile.ox;
@@ -566,6 +570,12 @@ async function main(): Promise<void> {
     }
     // HUD + picker mengikuti biome tempat pemain berdiri.
     if (curTile.id !== lastTileId) {
+      if (tiered) {
+        for (const tile of tiles) {
+          tile.biome.setDetail(tierDetail(tile === curTile ? "ultra" : "fast"));
+          tile.biome.horizon.object.visible = false; // setDetail menyalakannya lagi
+        }
+      }
       lastTileId = curTile.id;
       $("biome-name").textContent =
         `${curTile.biome.recipe.title} — ${curTile.biome.recipe.subtitle}` +
@@ -611,12 +621,12 @@ async function main(): Promise<void> {
       frames = 0;
       lastReport = now;
       if (adaptiveScale && now > 6000) {
-        if (fps < 32 && scale > 0.8) { scale = Math.max(0.8, scale * 0.9); applyScale(); }
+        if (fps < 32 && scale > 0.85) { scale = Math.max(0.85, scale * 0.92); applyScale(); }
         else if (fps > 55 && scale < 1.15) { scale = Math.min(1.15, scale * 1.08); applyScale(); }
       }
       statusEl.textContent =
         `${stats.treeCount} pohon · ${stats.rockCount} batu · ${stats.floraCount} tanaman · ` +
-        `${photosNote} · ${qualityMode} ${scale.toFixed(2)}x · ${fps.toFixed(0)} fps`;
+        `${photosNote} · ${tiered ? "HD adaptif" : qualityMode} ${scale.toFixed(2)}x · ${fps.toFixed(0)} fps`;
     }
   });
 
