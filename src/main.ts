@@ -32,9 +32,10 @@ const num = (k: string, d: number, lo: number, hi: number) =>
 const recipe: BiomeRecipeId =
   BIOMES.find((b) => b.id === q.get("biome"))?.id ?? "woodlandMeadow";
 const side = num("side", 240, 120, 320);
-// Sore miring: matahari rendah memberi bayangan panjang + modelling di batu/pohon.
-// Jam 9.5 (default lama) mataharinya terlalu tinggi -> cahaya datar, terkesan "low".
-const hour = num("hour", 16.2, 6, 20);
+// Siang-sore: cukup miring buat bayangan + modelling, tapi matahari masih tinggi
+// supaya langit tetap biru cerah (16.2 kemarin langitnya mendung gelap).
+const hour = num("hour", 15.4, 6, 20);
+const cloud = num("cloud", 0.07, 0, 1); // ?cloud=0..1; kecil = langit cerah
 const day = Math.round(num("day", 172, 1, 365)); // sekitar solstis musim panas
 const postOn = q.get("post") !== "0"; // ?post=0 = render mentah (fallback/debug)
 
@@ -141,21 +142,20 @@ async function main(): Promise<void> {
     climate: {
       hour,
       day,
-      cloudCover: 0.28, // bayangan awan melayang + langit tidak polos
+      cloudCover: cloud, // 0.28 kemarin = overcast slate menutupi langit
     },
   });
-  // Atmosfer resep tiap biome dipertahankan karakternya, tapi didorong lebih "sore":
-  // aerosol + haze naik (langit dalam, horizon hangat), aerial perspective + matahari
-  // sedikit lebih kuat supaya jarak terasa berlapis, bukan flat.
+  // Langit cerah: turbidity/haze resep JANGAN didorong (itu yang bikin mendung),
+  // Rayleigh + intensitas matahari dinaikkan supaya biru langitnya hidup lagi
+  // setelah tone mapping, aerial perspective sedikit saja buat lapisan jarak.
   const atmo = biome.climate.atmosphere;
-  atmo.turbidity = Math.min(6, atmo.turbidity * 1.2);
-  atmo.hazeDensity = Math.min(2.2, atmo.hazeDensity * 1.15);
-  atmo.aerialStrength = Math.min(1.6, atmo.aerialStrength * 1.12);
-  atmo.sunIntensity = Math.min(1.6, atmo.sunIntensity * 1.05);
+  atmo.rayleigh = Math.min(2, atmo.rayleigh * 1.3);
+  atmo.aerialStrength = Math.min(1.4, atmo.aerialStrength * 1.05);
+  atmo.sunIntensity = Math.min(2, atmo.sunIntensity * 1.35);
   scene.add(biome.object);
 
   // HDR post pipeline resmi library (yang dipakai lab-nya): GTAO, contact shadow,
-  // god rays, auto-exposure adaptasi mata, bloom selektif, tone mapping ACES.
+  // god rays, auto-exposure adaptasi mata, bloom selektif, tone mapping Neutral.
   const post = createBiomePostPipeline(renderer, scene, camera, postDetail);
   $("biome-name").textContent = `${biome.recipe.title} — ${biome.recipe.subtitle}`;
 
