@@ -438,7 +438,7 @@ async function main(): Promise<void> {
 
   // --- Loading selesai saat foto-foto library termuat ---
   let photosNote = "memuat foto…";
-  const readyTimeout = new Promise<boolean>((r) => setTimeout(() => r(false), 25000));
+  const readyTimeout = new Promise<boolean>((r) => setTimeout(() => r(false), 90000)); // 6 biome, foto AVIF banyak
   void Promise.race([Promise.all(tiles.map((t) => t.biome.ready)).then(() => true), readyTimeout]).then((ok) => {
     photosNote = ok ? "foto termuat" : "look prosedural";
     loadingEl.classList.add("hide");
@@ -450,6 +450,7 @@ async function main(): Promise<void> {
     floraCount: tiles.reduce((a, t) => a + t.biome.stats.floraCount, 0),
   };
   let lastTileId: BiomeRecipeId | null = null;
+  let frameNo = 0;
   let frames = 0;
   let lastReport = performance.now();
   let lastNow = performance.now();
@@ -529,14 +530,19 @@ async function main(): Promise<void> {
     }
 
     const curTile = tileAt(player.x, player.z);
-    for (const tile of tiles) {
-      // Culling tile jauh: hemat update shadow/LOD + draw. 430 m masih
-      // menutupi pandangan dari tile mana pun ke tetangganya.
+    frameNo++;
+    for (let ti = 0; ti < tiles.length; ti++) {
+      const tile = tiles[ti];
+      // Culling + update bergilir: tile tempat pemain berdiri update tiap
+      // frame, tetangga tiap 2 frame, yang jauh tiap 6 frame (staggered).
+      // Update biome itu mahal (shadow/LOD/wind), draw-nya sendiri ter-cull GPU.
       const dx = Math.max(0, Math.abs(player.x - tile.ox) - side / 2);
       const dz = Math.max(0, Math.abs(player.z - tile.oz) - side / 2);
-      const near = Math.hypot(dx, dz) < 430;
-      tile.biome.object.visible = near;
-      if (!near) continue;
+      const rectDist = Math.hypot(dx, dz);
+      tile.biome.object.visible = rectDist < 460;
+      if (!tile.biome.object.visible) continue;
+      const cadence = tile === curTile ? 1 : rectDist < 210 ? 2 : 6;
+      if (cadence > 1 && (frameNo + ti) % cadence !== 0) continue;
       // biome.update membaca posisi kamera sebagai koordinat lokal tile.
       camera.position.x -= tile.ox;
       camera.position.y -= tile.yOff;
