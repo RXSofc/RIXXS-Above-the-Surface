@@ -456,7 +456,7 @@ async function main(): Promise<void> {
     const darkWood = new THREE.MeshStandardMaterial({ color: 0x3d2c20, roughness: 1 });
     const roofMat = new THREE.MeshStandardMaterial({ map: shingleTex, roughness: 0.9 });
     const glowMat = new THREE.MeshStandardMaterial({
-      color: 0xffc37a, emissive: 0xff9a3c, emissiveIntensity: 1.15, roughness: 0.4,
+      color: 0xffd9a0, emissive: 0xff9a3c, emissiveIntensity: 0.55, roughness: 0.25, transparent: true, opacity: 0.62,
     });
     const addBox = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, ry = 0) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -605,6 +605,7 @@ async function main(): Promise<void> {
         );
         book.castShadow = false;
       }
+    addBox(timber, 7, 0.18, 5.6, 0, baseY + H + 0.09, 0); // plafon
     // Balok langit-langit
     for (const bx of [-2.4, -0.8, 0.8, 2.4]) addBox(darkWood, 0.18, 0.22, 5.6, bx, baseY + H - 0.12, 0);
     const lamp = new THREE.PointLight(0xffa050, 22, 22, 1.8);
@@ -630,7 +631,7 @@ async function main(): Promise<void> {
     };
     const aboutPoi = pois.find((poi) => poi.id === "about");
     if (aboutPoi) {
-      const front = new THREE.Vector3(0.9, 0, 7.5).applyAxisAngle(
+      const front = new THREE.Vector3(-2.4, 0, 6.8).applyAxisAngle(
         new THREE.Vector3(0, 1, 0), cottage.rotation.y,
       );
       aboutPoi.x = cottageSpot.x + front.x;
@@ -925,7 +926,7 @@ async function main(): Promise<void> {
 
   const promptEl = document.createElement("div");
   promptEl.style.cssText =
-    "position:fixed;left:50%;bottom:110px;transform:translateX(-50%);padding:8px 16px;" +
+    "position:fixed;left:50%;bottom:176px;transform:translateX(-50%);padding:8px 16px;" +
     "border-radius:999px;background:rgba(20,28,22,.55);color:#eafff0;backdrop-filter:blur(10px);" +
     "font:600 14px system-ui;display:none;z-index:30;pointer-events:none";
   document.body.appendChild(promptEl);
@@ -978,10 +979,10 @@ async function main(): Promise<void> {
       let lx = cos * dx - sin * dz;
       let lz = sin * dx + cos * dz;
       const doorDist = Math.hypot(lx - 0.9, lz - 2.8);
-      promptEl.style.display = doorDist < 3.2 ? "block" : "none";
+      promptEl.style.display = doorDist < 2.4 ? "block" : "none";
       promptEl.textContent = cot.open ? "E — tutup pintu" : "E — buka pintu";
       const eDown = keys.has("KeyE");
-      if (eDown && !eWasDown && doorDist < 3.2) cot.open = !cot.open;
+      if (eDown && !eWasDown && doorDist < 2.4) cot.open = !cot.open;
       eWasDown = eDown;
       cot.angle += ((cot.open ? -1.85 : 0) - cot.angle) * Math.min(1, dt * 6);
       cot.doorPivot.rotation.y = cot.angle;
