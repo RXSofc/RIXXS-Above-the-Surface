@@ -125,7 +125,10 @@ async function main(): Promise<void> {
     55, // FOV sedikit lebih sempit: distorsi tepi berkurang, terasa lebih fotografis
     innerWidth / Math.max(1, innerHeight),
     0.08,
-    2000,
+    // Far HARUS melewati kubah langit biome (radius 7400). Far 2000 kemarin
+    // meng-clip kubahnya: langit asli tidak pernah tergambar, yang terlihat
+    // cuma sisa gelap kelabu alias "mendung". Reversed depth menjaga presisi.
+    12000,
   );
   camera.rotation.order = "YXZ";
 
