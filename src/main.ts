@@ -522,6 +522,9 @@ async function main(): Promise<void> {
     }
 
 
+    const m4 = new THREE.Matrix4();
+    const quat = new THREE.Quaternion();
+
     // --- Hutan hero ez-tree: pohon bercabang asli, instanced per arketipe ---
     // Pohon blob biome disembunyikan; tanah/rumput/flora/batu biome tetap.
     primary.biome.trees.object.visible = false;
@@ -632,8 +635,6 @@ async function main(): Promise<void> {
       new THREE.MeshStandardMaterial({ color: 0xc22418, roughness: 0.55 }),
       shroomSpots.length,
     );
-    const m4 = new THREE.Matrix4();
-    const quat = new THREE.Quaternion();
     shroomSpots.forEach((sp, i) => {
       m4.compose(new THREE.Vector3(sp.x, sp.y + 0.21 * sp.s, sp.z), quat, new THREE.Vector3(sp.s, sp.s, sp.s));
       stemIM.setMatrixAt(i, m4);
