@@ -405,9 +405,8 @@ async function main(): Promise<void> {
     const cottageSpot = findSpot(34, 72, 0.42, 0.78, 12);
     const cottage = new THREE.Group();
     const cy = groundAt(cottageSpot.x, cottageSpot.z).height;
-    cottage.position.set(cottageSpot.x, cy - 0.25, cottageSpot.z);
+    cottage.position.set(cottageSpot.x, cy - 0.15, cottageSpot.z);
     cottage.rotation.y = Math.atan2(spawnX - cottageSpot.x, spawnZ - cottageSpot.z);
-    // Tekstur prosedural (canvas) biar permukaan tidak polos low-poly.
     const makeTex = (draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) => {
       const cv = document.createElement("canvas");
       cv.width = cv.height = 256;
@@ -463,40 +462,172 @@ async function main(): Promise<void> {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
       m.rotation.y = ry;
+      m.castShadow = true;
+      m.receiveShadow = true;
       cottage.add(m);
       return m;
     };
-    addBox(stone, 7.6, 1.1, 6.2, 0, 0.55, 0); // alas batu
-    addBox(timber, 7, 3.4, 5.6, 0, 2.8, 0); // dinding lantai 1
-    addBox(timber, 5.6, 2.6, 4.8, -0.4, 5.6, 0); // lantai 2
-    for (const bx of [-3.4, -1.7, 0, 1.7, 3.4]) addBox(darkWood, 0.22, 3.4, 0.12, bx, 2.8, 2.84);
-    addBox(darkWood, 7.1, 0.24, 0.12, 0, 4.35, 2.84);
-    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 4.6, 3.6, 4, 1), roofMat);
-    roof.position.set(-0.4, 8.6, 0);
+    // Denah: 7 x 5.6 m, dinding tebal 0.24, pintu di x=0.9 dinding depan (z=+2.8).
+    addBox(stone, 7.6, 0.7, 6.2, 0, 0.35, 0); // alas batu
+    addBox(timber, 7, 0.18, 5.6, 0, 0.79, 0); // lantai kayu
+    const W = 3.5, D = 2.8, H = 3.1, T = 0.24, baseY = 0.88;
+    // Dinding belakang + samping utuh, depan bersegmen (lubang pintu & jendela).
+    addBox(timber, 7, H, T, 0, baseY + H / 2, -D);
+    addBox(timber, T, H, 5.6, -W, baseY + H / 2, 0);
+    addBox(timber, T, H, 5.6, W, baseY + H / 2, 0);
+    // depan: kiri jendela (-2.3), pintu (0.9), kanan jendela (2.6)
+    addBox(timber, 1.55, H, T, -2.72, baseY + H / 2, D);
+    addBox(timber, 1.15, 1.05, T, -1.65, baseY + 0.52, D); // bawah jendela kiri
+    addBox(timber, 1.15, 0.75, T, -1.65, baseY + H - 0.37, D); // atas jendela kiri
+    addBox(timber, 1.35, H, T, -0.4, baseY + H / 2, D);
+    addBox(timber, 1.2, 0.8, T, 0.9, baseY + H - 0.4, D); // atas pintu
+    addBox(timber, 0.75, H, T, 1.87, baseY + H / 2, D);
+    addBox(timber, 1.1, 1.05, T, 2.8, baseY + 0.52, D);
+    addBox(timber, 1.1, 0.75, T, 2.8, baseY + H - 0.37, D);
+    // Balok timber frame eksterior
+    for (const bx of [-3.4, -1.7, 0, 1.7, 3.4]) addBox(darkWood, 0.22, H, 0.1, bx, baseY + H / 2, D + 0.14);
+    addBox(darkWood, 7.1, 0.24, 0.1, 0, baseY + H - 0.1, D + 0.14);
+    addBox(darkWood, 7.1, 0.24, 0.1, 0, baseY + 0.12, D + 0.14);
+    // Jendela: kaca menyala + kusen + palang silang + kotak bunga
+    const windowAt = (x: number, y: number, z: number, ry = 0) => {
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      g.rotation.y = ry;
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 0.06), glowMat);
+      g.add(glass);
+      const frameM = darkWood;
+      for (const [w, h, fx, fy] of [[1.26, 0.1, 0, 0.7], [1.26, 0.1, 0, -0.7], [0.1, 1.5, -0.63, 0], [0.1, 1.5, 0.63, 0], [0.06, 1.3, 0, 0], [1.1, 0.06, 0, 0]] as const) {
+        const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.12), frameM);
+        f.position.set(fx, fy, 0.02);
+        g.add(f);
+      }
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.24, 0.3), darkWood);
+      box.position.set(0, -0.88, 0.18);
+      g.add(box);
+      for (let i = 0; i < 7; i++) {
+        const fl = new THREE.Mesh(
+          new THREE.SphereGeometry(0.09, 8, 6),
+          new THREE.MeshStandardMaterial({ color: [0xd94f6a, 0xe8e3f0, 0x7a9e4f][i % 3], roughness: 0.8 }),
+        );
+        fl.position.set(-0.5 + i * 0.17, -0.72, 0.18);
+        g.add(fl);
+      }
+      cottage.add(g);
+    };
+    windowAt(-1.65, baseY + 1.72, D);
+    windowAt(2.8, baseY + 1.72, D);
+    windowAt(-W, baseY + 1.72, 0.6, Math.PI / 2);
+    windowAt(W, baseY + 1.72, -0.6, Math.PI / 2);
+    windowAt(-1.4, baseY + 1.72, -D, Math.PI);
+    // Lantai 2 (loteng) + atap curam
+    addBox(timber, 5.6, 2.2, 4.8, -0.4, baseY + H + 1.1, 0);
+    windowAt(-0.4, baseY + H + 1.25, 2.42);
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 4.6, 3.4, 4, 1), roofMat);
+    roof.position.set(-0.4, baseY + H + 2.2 + 1.7, 0);
     roof.rotation.y = Math.PI / 4;
-    roof.scale.set(1.25, 1, 1.05);
+    roof.scale.set(1.3, 1, 1.08);
+    roof.castShadow = true;
     cottage.add(roof);
-    const roof2 = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 3.4, 2.6, 4, 1), roofMat);
-    roof2.position.set(2.6, 5.9, 0.6);
+    const roof2 = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 3.2, 2.4, 4, 1), roofMat);
+    roof2.position.set(2.7, baseY + H + 0.9, 0.6);
     roof2.rotation.y = Math.PI / 4;
+    roof2.castShadow = true;
     cottage.add(roof2);
-    addBox(stone, 0.9, 3.4, 0.9, 2.2, 8.2, -1.2); // cerobong
-    addBox(darkWood, 1.15, 2.3, 0.14, 0.9, 2.25, 2.86); // pintu
-    for (const [wx, wy, wz, ww, wh] of [
-      [-2.3, 2.9, 2.86, 1.3, 1.2], [2.6, 2.9, 2.86, 1.1, 1.2],
-      [-0.4, 5.9, 2.46, 1.6, 1.5], [-3.55, 2.9, 0.8, 1.1, 1.1],
-    ] as const) {
-      const win = addBox(glowMat, ww, wh, 0.1, wx, wy, wz, wz > 2 ? 0 : Math.PI / 2);
-      win.position.z = wz;
+    addBox(stone, 0.9, 3.6, 0.9, 2.1, baseY + H + 2.4, -1.4); // cerobong
+    addBox(darkWood, 2.6, 0.16, 1.6, 0.9, 0.72, D + 0.9); // teras
+    for (const px of [-0.25, 2.05]) addBox(darkWood, 0.16, 2.5, 0.16, px, 1.95, D + 1.55);
+    const porchRoof = addBox(roofMat, 2.9, 0.12, 1.9, 0.9, 3.35, D + 0.85);
+    porchRoof.rotation.x = 0.28;
+    // Pintu berengsel (bisa dibuka pakai E)
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(0.32, baseY, D);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.16, 2.3, 0.09), darkWood);
+    door.position.set(0.58, 1.15, 0);
+    door.castShadow = true;
+    doorPivot.add(door);
+    const knob = new THREE.Mesh(
+      new THREE.SphereGeometry(0.06, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.85, roughness: 0.35 }),
+    );
+    knob.position.set(1.02, 1.1, 0.1);
+    doorPivot.add(knob);
+    const doorWin = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.11), glowMat);
+    doorWin.position.set(0.58, 1.72, 0);
+    doorPivot.add(doorWin);
+    cottage.add(doorPivot);
+    // --- Interior ---
+    const rug = new THREE.Mesh(
+      new THREE.CircleGeometry(1.5, 28),
+      new THREE.MeshStandardMaterial({ color: 0x7a3b34, roughness: 1 }),
+    );
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.set(-0.6, baseY + 0.02, 0.3);
+    cottage.add(rug);
+    // Perapian batu + api
+    addBox(stone, 1.7, 2.6, 0.7, -2.9, baseY + 1.3, -1.9);
+    addBox(new THREE.MeshStandardMaterial({ color: 0x1c1512, roughness: 1 }), 0.95, 0.95, 0.2, -2.9, baseY + 0.55, -1.52);
+    const fire = new THREE.Mesh(
+      new THREE.ConeGeometry(0.34, 0.85, 10),
+      new THREE.MeshStandardMaterial({ color: 0xffa63c, emissive: 0xff7a1a, emissiveIntensity: 3.2 }),
+    );
+    fire.position.set(-2.9, baseY + 0.5, -1.45);
+    cottage.add(fire);
+    const fireLight = new THREE.PointLight(0xff8a3c, 26, 15, 1.7);
+    fireLight.position.set(-2.6, baseY + 1.1, -1.1);
+    cottage.add(fireLight);
+    // Meja + kursi
+    addBox(darkWood, 1.7, 0.09, 0.95, 0.4, baseY + 0.78, -0.7);
+    for (const [lx, lz] of [[-0.35, -1.05], [1.15, -1.05], [-0.35, -0.35], [1.15, -0.35]] as const)
+      addBox(darkWood, 0.09, 0.78, 0.09, lx, baseY + 0.39, lz);
+    for (const cx of [-0.1, 0.9]) {
+      addBox(darkWood, 0.46, 0.07, 0.44, cx, baseY + 0.47, -1.45);
+      addBox(darkWood, 0.46, 0.65, 0.07, cx, baseY + 0.82, -1.66);
     }
-    addBox(darkWood, 2.4, 0.18, 1.4, 0.9, 1.02, 3.6); // teras
-    const lamp = new THREE.PointLight(0xffa050, 30, 26, 1.8);
-    lamp.position.set(0.9, 3.1, 4.2);
+    const candle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.045, 0.22, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf5ecd8, emissive: 0xffc37a, emissiveIntensity: 0.9 }),
+    );
+    candle.position.set(0.4, baseY + 0.94, -0.7);
+    cottage.add(candle);
+    // Tempat tidur
+    addBox(darkWood, 1.25, 0.42, 2.2, 2.65, baseY + 0.28, -1.45);
+    addBox(new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 1 }), 1.15, 0.22, 2.05, 2.65, baseY + 0.58, -1.45);
+    addBox(new THREE.MeshStandardMaterial({ color: 0x5d7350, roughness: 1 }), 1.18, 0.14, 1.35, 2.65, baseY + 0.66, -1.05);
+    addBox(new THREE.MeshStandardMaterial({ color: 0xf2ead8, roughness: 1 }), 0.75, 0.16, 0.45, 2.65, baseY + 0.72, -2.25);
+    // Rak buku
+    addBox(darkWood, 1.5, 1.9, 0.32, 1.9, baseY + 0.95, -2.55);
+    for (let shelf = 0; shelf < 3; shelf++)
+      for (let i = 0; i < 9; i++) {
+        const book = addBox(
+          new THREE.MeshStandardMaterial({ color: [0x8a3b34, 0x3d5a73, 0x5d7350, 0xb08a4a, 0x6a4a73][(i + shelf) % 5], roughness: 0.9 }),
+          0.11, 0.34 + ((i * 37) % 10) / 60, 0.2,
+          1.32 + i * 0.145, baseY + 0.42 + shelf * 0.58, -2.36,
+        );
+        book.castShadow = false;
+      }
+    // Balok langit-langit
+    for (const bx of [-2.4, -0.8, 0.8, 2.4]) addBox(darkWood, 0.18, 0.22, 5.6, bx, baseY + H - 0.12, 0);
+    const lamp = new THREE.PointLight(0xffa050, 22, 22, 1.8);
+    lamp.position.set(0.9, 3.1, D + 1.6);
     cottage.add(lamp);
-    const lamp2 = new THREE.PointLight(0xffb060, 14, 18, 1.8);
-    lamp2.position.set(-2.3, 3.2, 3.6);
-    cottage.add(lamp2);
+    const innerLamp = new THREE.PointLight(0xffc37a, 16, 13, 1.8);
+    innerLamp.position.set(0.2, baseY + 2.5, 0);
+    cottage.add(innerLamp);
+    // Ivy di dinding
+    for (let i = 0; i < 26; i++) {
+      const ivy = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28 + rng() * 0.4, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0x46683a, roughness: 1 }),
+      );
+      ivy.scale.y = 0.55;
+      ivy.position.set(-3.3 + rng() * 2.2, 0.8 + rng() * 3.4, D + 0.16);
+      cottage.add(ivy);
+    }
     scene.add(cottage);
+    (window as unknown as { __cottage?: object }).__cottage = {
+      x: cottageSpot.x, z: cottageSpot.z, rot: cottage.rotation.y, baseY: cy - 0.15 + baseY,
+      doorPivot, fire, fireLight, open: false, angle: 0,
+    };
     const aboutPoi = pois.find((poi) => poi.id === "about");
     if (aboutPoi) {
       const front = new THREE.Vector3(0.9, 0, 7.5).applyAxisAngle(
@@ -792,6 +923,14 @@ async function main(): Promise<void> {
   let lastReport = performance.now();
   let lastNow = performance.now();
 
+  const promptEl = document.createElement("div");
+  promptEl.style.cssText =
+    "position:fixed;left:50%;bottom:110px;transform:translateX(-50%);padding:8px 16px;" +
+    "border-radius:999px;background:rgba(20,28,22,.55);color:#eafff0;backdrop-filter:blur(10px);" +
+    "font:600 14px system-ui;display:none;z-index:30;pointer-events:none";
+  document.body.appendChild(promptEl);
+  let eWasDown = false;
+
   renderer.setAnimationLoop((now: number) => {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
     lastNow = now;
@@ -823,8 +962,60 @@ async function main(): Promise<void> {
     player.x = THREE.MathUtils.clamp(player.x + player.vx * dt, -boundX, boundX);
     player.z = THREE.MathUtils.clamp(player.z + player.vz * dt, -boundZ, boundZ);
 
+    // --- Cottage: pintu E + collision dinding + lantai interior ---
+    type CottageState = {
+      x: number; z: number; rot: number; baseY: number;
+      doorPivot: THREE.Group; fire: THREE.Mesh; fireLight: THREE.PointLight;
+      open: boolean; angle: number;
+    };
+    const cot = (window as unknown as { __cottage?: CottageState }).__cottage;
+    let floorY: number | null = null;
+    if (cot) {
+      const dx = player.x - cot.x;
+      const dz = player.z - cot.z;
+      const cos = Math.cos(cot.rot);
+      const sin = Math.sin(cot.rot);
+      let lx = cos * dx - sin * dz;
+      let lz = sin * dx + cos * dz;
+      const doorDist = Math.hypot(lx - 0.9, lz - 2.8);
+      promptEl.style.display = doorDist < 3.2 ? "block" : "none";
+      promptEl.textContent = cot.open ? "E — tutup pintu" : "E — buka pintu";
+      const eDown = keys.has("KeyE");
+      if (eDown && !eWasDown && doorDist < 3.2) cot.open = !cot.open;
+      eWasDown = eDown;
+      cot.angle += ((cot.open ? -1.85 : 0) - cot.angle) * Math.min(1, dt * 6);
+      cot.doorPivot.rotation.y = cot.angle;
+      cot.fire.scale.y = 1 + Math.sin(t * 11) * 0.16 + Math.sin(t * 23) * 0.08;
+      cot.fireLight.intensity = 24 + Math.sin(t * 13) * 5 + Math.sin(t * 29) * 3;
+      const walls: [number, number, number, number][] = [
+        [-3.62, -2.92, 3.62, -2.68], [-3.62, -2.8, -3.38, 2.8], [3.38, -2.8, 3.62, 2.8],
+        [-3.5, 2.68, 0.32, 2.92], [1.48, 2.68, 3.5, 2.92],
+      ];
+      if (!cot.open && Math.abs(cot.angle) < 0.4) walls.push([0.32, 2.68, 1.48, 2.92]);
+      const R = 0.36;
+      for (const [x1, z1, x2, z2] of walls) {
+        const cxp = Math.max(x1, Math.min(x2, lx));
+        const czp = Math.max(z1, Math.min(z2, lz));
+        const ddx = lx - cxp;
+        const ddz = lz - czp;
+        const d2 = ddx * ddx + ddz * ddz;
+        if (d2 < R * R) {
+          if (d2 > 1e-6) {
+            const d = Math.sqrt(d2);
+            lx = cxp + (ddx / d) * R;
+            lz = czp + (ddz / d) * R;
+          } else {
+            lz = z2 + R;
+          }
+        }
+      }
+      player.x = cot.x + cos * lx + sin * lz;
+      player.z = cot.z - sin * lx + cos * lz;
+      if (Math.abs(lx) < 3.5 && Math.abs(lz) < 2.8) floorY = cot.baseY;
+    }
+
     // Ikuti tanah dengan smoothing + head-bob sangat halus.
-    const groundY = groundAt(player.x, player.z).height + EYE;
+    const groundY = (floorY ?? groundAt(player.x, player.z).height) + EYE;
     player.y += (groundY - player.y) * (1 - Math.exp(-dt * 10));
     const planarSpeed = Math.hypot(player.vx, player.vz);
     player.bobPhase += planarSpeed * dt * 1.55;
